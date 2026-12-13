@@ -144,11 +144,11 @@ are not listed are inherited from `/v2/groups` and served too.
 | GET | `/v1/groups/logs/{fromVersion}` | `GroupsV1Controller.getGroupLogs` | done |  |
 | PUT | `/v1/groups` | `GroupsV1Controller.createGroup` | done |  |
 | PATCH | `/v1/groups` | `GroupsV1Controller.modifyGroup` | done |  |
-| GET | `/v1/storage/manifest` | `StorageController.getManifest` | todo |  |
-| GET | `/v1/storage/manifest/version/{version}` | `StorageController.getManifest` | todo |  |
-| PUT | `/v1/storage` | `StorageController.write` | todo |  |
-| PUT | `/v1/storage/read` | `StorageController.read` | todo |  |
-| DELETE | `/v1/storage` | `StorageController.delete` | todo |  |
+| GET | `/v1/storage/manifest` | `StorageController.getManifest` | done |  |
+| GET | `/v1/storage/manifest/version/{version}` | `StorageController.getManifest` | done |  |
+| PUT | `/v1/storage` | `StorageController.write` | done | Writes are atomic, so a conflicting write with `clearAll` leaves the records untouched. |
+| PUT | `/v1/storage/read` | `StorageController.read` | done |  |
+| DELETE | `/v1/storage` | `StorageController.delete` | done |  |
 
 ## WebSocket endpoints
 
