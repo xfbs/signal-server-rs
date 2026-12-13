@@ -11,6 +11,7 @@ pub mod cli;
 pub mod config;
 pub mod db;
 pub mod delivery;
+pub mod group_send;
 pub mod identifiers;
 pub mod keys;
 pub mod verification;

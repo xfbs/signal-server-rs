@@ -33,6 +33,10 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 zkgroup.workspace = true
 
+[features]
+# Helpers for tests in other crates, such as issuing group send tokens.
+test-util = []
+
 [dev-dependencies]
 http-body-util = "0.1.5"
 insta = { version = "1.49.0", features = ["json"] }

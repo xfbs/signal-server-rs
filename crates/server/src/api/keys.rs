@@ -3,7 +3,10 @@
 //! Devices upload pre-keys here, and other clients fetch them to start an
 //! encrypted session with a device.
 
-use super::auth::{AuthenticatedDevice, unidentified_access_allowed};
+use super::auth::{
+    AuthenticatedDevice, UNIDENTIFIED_ACCESS_KEY, group_send_token, unidentified_access_allowed,
+    verify_group_send_token,
+};
 use super::entities::{EcPreKey, EcSignedPreKey, KemSignedPreKey};
 use super::{ApiError, ApiResult, AppState};
 use crate::db::{Account, Device, KeyUpload, SignedKey};
@@ -16,8 +19,6 @@ use libsignal_protocol::IdentityKey;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
-
-pub use super::auth::{GROUP_SEND_TOKEN, UNIDENTIFIED_ACCESS_KEY};
 
 /// Maximum number of one-time keys of each type in one upload.
 const MAX_UPLOAD_KEYS: usize = 100;
@@ -234,22 +235,28 @@ async fn fetch(
     let access_key = headers
         .get(UNIDENTIFIED_ACCESS_KEY)
         .and_then(|value| value.to_str().ok());
-    // Group send endorsements are not supported yet.
-    if headers.contains_key(GROUP_SEND_TOKEN) {
-        return Err(ApiError::unauthorized());
-    }
+    let token = group_send_token(&headers)?;
 
     let target = state.db.account_by_service_id(target_id).await?;
-    let target = match (auth, access_key, target) {
-        (Some(_), _, Some(target)) => target,
-        (Some(_), _, None) => return Err(ApiError::not_found()),
-        (None, Some(key), Some(target))
+    let target = match (auth, access_key, token, target) {
+        (Some(_), _, Some(_), _) | (_, Some(_), Some(_), _) => {
+            return Err(ApiError::bad_request());
+        }
+        (None, None, Some(token), target) => {
+            verify_group_send_token(&state, &token, [target_id])?;
+            target.ok_or_else(ApiError::not_found)?
+        }
+        (Some(_), _, None, Some(target)) => target,
+        (Some(_), _, None, None) => return Err(ApiError::not_found()),
+        (None, Some(key), None, Some(target))
             if unidentified_access_allowed(&target, target_id.kind, key) =>
         {
             target
         }
-        (None, _, _) => return Err(ApiError::unauthorized()),
+        (None, _, None, _) => return Err(ApiError::unauthorized()),
     };
+    // Credentials and tokens may learn which devices exist, access keys may not.
+    let reveal_devices = auth.is_some() || access_key.is_none();
 
     let devices: Vec<Device> = state.db.devices(target.aci).await?;
     let devices: Vec<Device> = match selected {
@@ -261,7 +268,7 @@ async fn fetch(
                 .collect();
             if device.is_empty() {
                 // Without credentials, a missing device looks like missing access.
-                return Err(if auth.is_some() {
+                return Err(if reveal_devices {
                     ApiError::not_found()
                 } else {
                     ApiError::unauthorized()
@@ -303,6 +310,7 @@ async fn fetch(
 
 #[cfg(test)]
 mod tests {
+    use super::super::auth::GROUP_SEND_TOKEN;
     use super::super::entities::tests::{signed_ec_key, signed_kem_key};
     use super::super::test_util::{TestAccount, TestServer};
     use super::*;
@@ -414,12 +422,24 @@ mod tests {
         auth: Option<&str>,
         access_key: Option<&str>,
     ) -> (StatusCode, Value) {
-        let mut request = axum::http::Request::get(path);
+        let mut headers = Vec::new();
         if let Some(auth) = auth {
-            request = request.header("authorization", auth);
+            headers.push(("authorization", auth));
         }
         if let Some(key) = access_key {
-            request = request.header(UNIDENTIFIED_ACCESS_KEY, key);
+            headers.push((UNIDENTIFIED_ACCESS_KEY, key));
+        }
+        fetch_with_headers(server, path, &headers).await
+    }
+
+    async fn fetch_with_headers(
+        server: &TestServer,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) -> (StatusCode, Value) {
+        let mut request = axum::http::Request::get(path);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
         }
         let (status, body) = server
             .send(request.body(axum::body::Body::empty()).unwrap())
@@ -530,6 +550,51 @@ mod tests {
             fetch(&server, &missing, None, Some(&key)).await.0,
             StatusCode::UNAUTHORIZED
         );
+    }
+
+    #[tokio::test]
+    async fn fetch_with_group_send_token() {
+        let server = TestServer::new().await;
+        let alice = server.register_account("+14155550100").await;
+        let bob = server.register_account("+14155550101").await;
+        let bob_id = ServiceId::aci(bob.aci.parse().unwrap());
+        let alice_id = ServiceId::aci(alice.aci.parse().unwrap());
+        let path = format!("/v2/keys/{}/*", bob.aci);
+        let token = server.group_send_token(&[alice_id, bob_id], &[bob_id]);
+        let header = [(GROUP_SEND_TOKEN, token.as_str())];
+
+        let (status, body) = fetch_with_headers(&server, &path, &header).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["devices"][0]["deviceId"], 1);
+
+        // Tokens reveal which devices exist, unlike access keys.
+        let device_path = format!("/v2/keys/{}/2", bob.aci);
+        let (status, _) = fetch_with_headers(&server, &device_path, &header).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // The token covers only the recipients it was made for.
+        let alice_path = format!("/v2/keys/{}/*", alice.aci);
+        let (status, _) = fetch_with_headers(&server, &alice_path, &header).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let both = server.group_send_token(&[alice_id, bob_id], &[alice_id, bob_id]);
+        let header = [(GROUP_SEND_TOKEN, both.as_str())];
+        let (status, _) = fetch_with_headers(&server, &path, &header).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let header = [(GROUP_SEND_TOKEN, "AAAA")];
+        let (status, _) = fetch_with_headers(&server, &path, &header).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        // Tokens cannot be combined with other authorization.
+        let key = crate::base64::encode([7u8; 16]);
+        for other in [
+            ("authorization", alice.auth.as_str()),
+            (UNIDENTIFIED_ACCESS_KEY, &key),
+        ] {
+            let headers = [(GROUP_SEND_TOKEN, token.as_str()), other];
+            let (status, _) = fetch_with_headers(&server, &path, &headers).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
     }
 
     #[tokio::test]

@@ -196,6 +196,28 @@ impl fmt::Display for ServiceId {
     }
 }
 
+impl From<ServiceId> for libsignal_protocol::ServiceId {
+    fn from(id: ServiceId) -> Self {
+        match id.kind {
+            IdentityType::Aci => libsignal_protocol::Aci::from(id.uuid).into(),
+            IdentityType::Pni => libsignal_protocol::Pni::from(id.uuid).into(),
+        }
+    }
+}
+
+impl From<libsignal_protocol::ServiceId> for ServiceId {
+    fn from(id: libsignal_protocol::ServiceId) -> Self {
+        let kind = match id.kind() {
+            libsignal_protocol::ServiceIdKind::Aci => IdentityType::Aci,
+            libsignal_protocol::ServiceIdKind::Pni => IdentityType::Pni,
+        };
+        Self {
+            kind,
+            uuid: id.raw_uuid(),
+        }
+    }
+}
+
 impl Serialize for ServiceId {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
@@ -323,6 +345,15 @@ mod tests {
             let uuid = Uuid::from_bytes(bytes);
             let id = if pni { ServiceId::pni(uuid) } else { ServiceId::aci(uuid) };
             prop_assert_eq!(id.to_string().parse::<ServiceId>().unwrap(), id);
+        }
+
+        #[test]
+        fn service_id_matches_libsignal(bytes in any::<[u8; 16]>(), pni in any::<bool>()) {
+            let uuid = Uuid::from_bytes(bytes);
+            let id = if pni { ServiceId::pni(uuid) } else { ServiceId::aci(uuid) };
+            let converted = libsignal_protocol::ServiceId::from(id);
+            prop_assert_eq!(converted.service_id_string(), id.to_string());
+            prop_assert_eq!(ServiceId::from(converted), id);
         }
 
         #[test]

@@ -1,13 +1,14 @@
 //! Authentication of devices in API requests.
 
 use super::websocket::ConnectionAuth;
-use super::{ApiError, AppState, now_millis};
+use super::{ApiError, ApiResult, AppState, now_millis};
 use crate::auth::BasicCredentials;
 use crate::db::Account;
-use crate::identifiers::{DeviceId, IdentityType};
+use crate::group_send::GroupSendToken;
+use crate::identifiers::{DeviceId, IdentityType, ServiceId};
 use axum::extract::{FromRequestParts, OptionalFromRequestParts};
-use axum::http::header;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, header};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
@@ -37,6 +38,36 @@ pub fn unidentified_access_allowed(target: &Account, kind: IdentityType, key: &s
         .unidentified_access_key
         .as_ref()
         .is_some_and(|expected| bool::from(expected.as_slice().ct_eq(&key)))
+}
+
+/// Reads the group send token header of a request, if there is one.
+///
+/// A header that does not hold a token is answered with 401, like a token
+/// that fails verification.
+pub fn group_send_token(headers: &HeaderMap) -> ApiResult<Option<GroupSendToken>> {
+    let Some(value) = headers.get(GROUP_SEND_TOKEN) else {
+        return Ok(None);
+    };
+    value
+        .to_str()
+        .ok()
+        .and_then(GroupSendToken::parse)
+        .map(Some)
+        .ok_or_else(ApiError::unauthorized)
+}
+
+/// Checks that a group send token authorizes sending to exactly `recipients`.
+pub fn verify_group_send_token(
+    state: &AppState,
+    token: &GroupSendToken,
+    recipients: impl IntoIterator<Item = ServiceId>,
+) -> ApiResult<()> {
+    let now_seconds = (now_millis() / 1000).try_into().unwrap_or_default();
+    if token.verify(&state.keys.zkgroup, recipients, now_seconds) {
+        Ok(())
+    } else {
+        Err(ApiError::unauthorized())
+    }
 }
 
 /// A device that authenticated the request with its password.

@@ -3,6 +3,7 @@
 use super::{AppState, router};
 use crate::config::Config;
 use crate::db::Database;
+use crate::identifiers::ServiceId;
 use crate::keys::Secrets;
 use crate::verification::VerificationMode;
 use axum::body::Body;
@@ -22,6 +23,12 @@ pub struct TestServer {
 }
 
 impl TestServer {
+    /// Issues a group send token for `recipients` in a group of `members`.
+    pub fn group_send_token(&self, members: &[ServiceId], recipients: &[ServiceId]) -> String {
+        let now_seconds = (super::now_millis() / 1000) as u64;
+        crate::group_send::issue_token(&self.state.keys.zkgroup, members, recipients, now_seconds)
+    }
+
     /// Creates a server that accepts any verification code.
     pub async fn new() -> Self {
         Self::with_verification(VerificationMode::Any).await

@@ -6,7 +6,8 @@
 //! wakes up connected devices.
 
 use super::auth::{
-    AuthenticatedDevice, GROUP_SEND_TOKEN, UNIDENTIFIED_ACCESS_KEY, unidentified_access_allowed,
+    AuthenticatedDevice, UNIDENTIFIED_ACCESS_KEY, group_send_token, unidentified_access_allowed,
+    verify_group_send_token,
 };
 use super::{ApiError, ApiResult, AppState, now_millis};
 use crate::db::{Account, Device, NewMessage};
@@ -214,12 +215,9 @@ async fn send(
     let access_key = headers
         .get(UNIDENTIFIED_ACCESS_KEY)
         .and_then(|value| value.to_str().ok());
-    if headers.contains_key(GROUP_SEND_TOKEN) {
-        if auth.is_some() || access_key.is_some() || query.story {
-            return Err(ApiError::bad_request());
-        }
-        // Group send endorsement tokens are not supported yet.
-        return Err(ApiError::unauthorized());
+    let token = group_send_token(&headers)?;
+    if token.is_some() && (auth.is_some() || access_key.is_some() || query.story) {
+        return Err(ApiError::bad_request());
     }
     request.validate()?;
 
@@ -247,6 +245,10 @@ async fn send(
             let needs_sync = state.db.devices(auth.aci).await?.len() > 1;
             (destination, Sender::Identified(auth), None, needs_sync)
         }
+    } else if let Some(token) = token {
+        verify_group_send_token(&state, &token, [destination_id])?;
+        let destination = destination.ok_or_else(ApiError::not_found)?;
+        (destination, Sender::Hidden, None, false)
     } else {
         let key = access_key.ok_or_else(ApiError::unauthorized)?;
         let destination = destination.ok_or_else(ApiError::unauthorized)?;
@@ -348,6 +350,7 @@ async fn store_and_notify(
 
 #[cfg(test)]
 mod tests {
+    use super::super::auth::GROUP_SEND_TOKEN;
     use super::super::test_util::{TestAccount, TestServer};
     use super::*;
     use axum::body::Body;
@@ -374,13 +377,31 @@ mod tests {
         access_key: Option<&str>,
         body: Value,
     ) -> (StatusCode, Value) {
-        let mut request = Request::put(format!("/v1/messages/{destination}"))
-            .header("content-type", "application/json");
+        let mut headers = Vec::new();
         if let Some(auth) = auth {
-            request = request.header("authorization", auth);
+            headers.push(("authorization", auth));
         }
         if let Some(key) = access_key {
-            request = request.header(UNIDENTIFIED_ACCESS_KEY, key);
+            headers.push((UNIDENTIFIED_ACCESS_KEY, key));
+        }
+        send_with_headers(
+            server,
+            &format!("/v1/messages/{destination}"),
+            &headers,
+            body,
+        )
+        .await
+    }
+
+    async fn send_with_headers(
+        server: &TestServer,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::put(path).header("content-type", "application/json");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
         }
         let (status, body) = server
             .send(request.body(Body::from(body.to_string())).unwrap())
@@ -529,6 +550,51 @@ mod tests {
         assert_eq!(envelope.r#type(), envelope::Type::UnidentifiedSender);
         assert_eq!(envelope.source_service_id, None);
         assert_eq!(envelope.source_device, None);
+    }
+
+    #[tokio::test]
+    async fn group_send_token_message() {
+        let (server, alice, bob) = two_accounts().await;
+        let alice_id = ServiceId::aci(alice.aci.parse().unwrap());
+        let bob_id = ServiceId::aci(bob.aci.parse().unwrap());
+        let mut sealed = body(vec![message(1, 1)]);
+        sealed["messages"][0]["type"] = json!(6);
+        let token = server.group_send_token(&[alice_id, bob_id], &[bob_id]);
+        let header = [(GROUP_SEND_TOKEN, token.as_str())];
+        let bob_path = format!("/v1/messages/{}", bob.aci);
+
+        let (status, _) = send_with_headers(&server, &bob_path, &header, sealed.clone()).await;
+        assert_eq!(status, StatusCode::OK);
+        let envelope = &stored_envelopes(&server, &bob).await[0];
+        assert_eq!(envelope.r#type(), envelope::Type::UnidentifiedSender);
+        assert_eq!(envelope.source_service_id, None);
+
+        let alice_path = format!("/v1/messages/{}", alice.aci);
+        let (status, _) = send_with_headers(&server, &alice_path, &header, sealed.clone()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        // A valid token for an unknown account reveals that it does not exist.
+        let unknown = ServiceId::aci(Uuid::new_v4());
+        let token = server.group_send_token(&[bob_id, unknown], &[unknown]);
+        let header = [(GROUP_SEND_TOKEN, token.as_str())];
+        let path = format!("/v1/messages/{unknown}");
+        let (status, _) = send_with_headers(&server, &path, &header, sealed.clone()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let header = [(GROUP_SEND_TOKEN, "AAAA")];
+        let (status, _) = send_with_headers(&server, &bob_path, &header, sealed.clone()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let token = server.group_send_token(&[alice_id, bob_id], &[bob_id]);
+        let header = [(GROUP_SEND_TOKEN, token.as_str())];
+        let story = format!("{bob_path}?story=true");
+        let (status, _) = send_with_headers(&server, &story, &header, sealed.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let header = [
+            (GROUP_SEND_TOKEN, token.as_str()),
+            ("authorization", alice.auth.as_str()),
+        ];
+        let (status, _) = send_with_headers(&server, &bob_path, &header, sealed).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
