@@ -8,8 +8,6 @@
 //! returns.
 
 use anyhow::{Context, ensure};
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
 use libsignal_protocol::{KeyPair, PrivateKey, ServerCertificate};
 use rand::{CryptoRng, Rng};
 use serde::{Deserialize, Serialize};
@@ -23,20 +21,20 @@ const SERVER_CERTIFICATE_ID: u32 = 1;
 #[serde(deny_unknown_fields)]
 pub struct Secrets {
     /// zkgroup server secret parameters.
-    #[serde(with = "base64_bytes")]
+    #[serde(with = "crate::base64::bytes")]
     pub zkgroup: Vec<u8>,
 
     /// Private key of the sealed sender trust root. Only needed to issue a new
     /// server certificate.
-    #[serde(with = "base64_bytes")]
+    #[serde(with = "crate::base64::bytes")]
     pub trust_root: Vec<u8>,
 
     /// Sealed sender server certificate, signed by the trust root.
-    #[serde(with = "base64_bytes")]
+    #[serde(with = "crate::base64::bytes")]
     pub server_certificate: Vec<u8>,
 
     /// Private key matching the server certificate.
-    #[serde(with = "base64_bytes")]
+    #[serde(with = "crate::base64::bytes")]
     pub server_certificate_key: Vec<u8>,
 }
 
@@ -128,25 +126,9 @@ impl ServerKeys {
     pub fn public_values(&self) -> PublicValues {
         let public_params: ServerPublicParams = self.zkgroup.get_public_params();
         PublicValues {
-            zkgroup: BASE64.encode(zkgroup::serialize(&public_params)),
-            trust_root: BASE64.encode(self.trust_root.public_key.serialize()),
+            zkgroup: crate::base64::encode(zkgroup::serialize(&public_params)),
+            trust_root: crate::base64::encode(self.trust_root.public_key.serialize()),
         }
-    }
-}
-
-/// Serde helper that stores bytes as a base64 string.
-mod base64_bytes {
-    use super::BASE64;
-    use base64::Engine;
-    use serde::{Deserialize, Deserializer, Serializer, de::Error};
-
-    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&BASE64.encode(bytes))
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        BASE64.decode(text).map_err(D::Error::custom)
     }
 }
 
@@ -216,10 +198,10 @@ mod tests {
         let keys = secrets().parse().unwrap();
         let public = keys.public_values();
         let trust_root =
-            PublicKey::deserialize(&BASE64.decode(&public.trust_root).unwrap()).unwrap();
+            PublicKey::deserialize(&crate::base64::decode(&public.trust_root).unwrap()).unwrap();
         assert_eq!(trust_root, keys.trust_root.public_key);
         let params: ServerPublicParams =
-            zkgroup::deserialize(&BASE64.decode(&public.zkgroup).unwrap()).unwrap();
+            zkgroup::deserialize(&crate::base64::decode(&public.zkgroup).unwrap()).unwrap();
         assert_eq!(
             zkgroup::serialize(&params),
             zkgroup::serialize(&keys.zkgroup.get_public_params())

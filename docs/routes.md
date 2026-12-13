@@ -97,7 +97,7 @@ Status is one of `todo`, `done` or `won't do`.
 | GET | `/v1/profile/{identifier}` | `ProfileController.getUnversionedProfile` | todo |  |
 | POST | `/v1/profile/identity_check/batch` | `ProfileController.runBatchIdentityCheck` | todo |  |
 | PUT | `/v1/provisioning/{destination}` | `ProvisioningController.sendProvisioningMessage` | todo |  |
-| POST | `/v1/registration` | `RegistrationController.register` | todo |  |
+| POST | `/v1/registration` | `RegistrationController.register` | done | Phone number and session only. Registration lock is not enforced yet. |
 | GET | `/v2/config` | `RemoteConfigController.getAll` | todo | Served from the config file. |
 | GET | `/v1/storage/auth` | `SecureStorageController.getAuth` | todo | Credentials for the storage service. |
 | GET | `/v2/{name}/auth` | `SecureValueRecovery2Controller.getAuth` | won't do | SVR2 needs an enclave. |

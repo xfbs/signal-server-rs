@@ -3,7 +3,9 @@
 //! Routes follow the reference server's REST API, so that unmodified clients can
 //! talk to this server. Each submodule covers one area of the API.
 
+mod entities;
 mod error;
+mod registration;
 #[cfg(test)]
 mod test_util;
 mod verification;
@@ -33,6 +35,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .merge(verification::router())
+        .merge(registration::router())
         .with_state(state)
 }
 

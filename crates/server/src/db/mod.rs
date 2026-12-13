@@ -4,11 +4,19 @@
 //! mode, so readers do not block the writer, and the schema is migrated to the
 //! latest version when the database is opened.
 
+mod accounts;
 mod verification;
 
+pub use accounts::{
+    Account, AccountSettings, Device, DeviceKeys, DeviceSettings, IdentityType, Registration,
+    SignedKey, start_of_day,
+};
 pub use verification::VerificationSession;
 
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqliteSynchronous};
+use sqlx::Transaction;
+use sqlx::sqlite::{
+    Sqlite, SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqliteSynchronous,
+};
 use std::path::Path;
 use std::time::Duration;
 
@@ -40,6 +48,15 @@ impl Database {
     /// Returns the underlying connection pool.
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
+    }
+
+    /// Starts a write transaction.
+    ///
+    /// The transaction takes the write lock immediately. A deferred transaction
+    /// that reads first and then writes can fail with a busy error when another
+    /// connection wrote in between, which the busy timeout cannot prevent.
+    pub async fn begin_write(&self) -> anyhow::Result<Transaction<'static, Sqlite>> {
+        Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
     }
 
     /// Checks that the database answers queries.

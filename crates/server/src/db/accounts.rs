@@ -1,0 +1,657 @@
+//! Storage of accounts, devices and their signed pre-keys.
+
+use super::Database;
+use crate::auth::SaltedTokenHash;
+use crate::identifiers::{DeviceId, PhoneNumber};
+use sqlx::sqlite::SqliteRow;
+use sqlx::{FromRow, Row, SqliteConnection};
+use uuid::Uuid;
+use uuid::fmt::Hyphenated;
+
+/// Account-level fields set by the client.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountSettings {
+    /// Key used to authorize sealed sender messages to this account.
+    pub unidentified_access_key: Option<Vec<u8>>,
+    /// Whether anyone may send sealed sender messages to this account.
+    pub unrestricted_unidentified_access: bool,
+    /// Whether the account can be found by its phone number.
+    pub discoverable_by_phone_number: bool,
+    /// Registration lock token, if the account has one.
+    pub registration_lock: Option<String>,
+}
+
+/// A stored account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    /// Account identifier.
+    pub aci: Uuid,
+    /// Phone number identifier.
+    pub pni: Uuid,
+    /// Phone number.
+    pub number: PhoneNumber,
+    /// Serialized ACI identity key.
+    pub aci_identity_key: Vec<u8>,
+    /// Serialized PNI identity key.
+    pub pni_identity_key: Vec<u8>,
+    /// Client-controlled settings.
+    pub settings: AccountSettings,
+    /// Creation time, in milliseconds since the epoch.
+    pub created_at: i64,
+}
+
+/// Device fields set by the client.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceSettings {
+    /// Encrypted device name.
+    pub name: Option<Vec<u8>>,
+    /// Registration ID for the ACI identity.
+    pub registration_id: u32,
+    /// Registration ID for the PNI identity.
+    pub pni_registration_id: u32,
+    /// Names of the capabilities the device supports.
+    pub capabilities: Vec<String>,
+    /// Whether the device fetches messages over a WebSocket instead of using push.
+    pub fetches_messages: bool,
+    /// User agent reported by the client.
+    pub user_agent: Option<String>,
+}
+
+/// A stored device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Device {
+    /// Account the device belongs to.
+    pub aci: Uuid,
+    /// Device ID within the account.
+    pub device_id: DeviceId,
+    /// Hash of the device password.
+    pub auth_token: SaltedTokenHash,
+    /// Client-controlled settings.
+    pub settings: DeviceSettings,
+    /// Creation time, in milliseconds since the epoch.
+    pub created_at: i64,
+    /// Start of the day the device was last seen, in milliseconds since the epoch.
+    pub last_seen: i64,
+}
+
+/// A signed pre-key, either elliptic curve or Kyber.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedKey {
+    /// Key ID chosen by the client.
+    pub key_id: u32,
+    /// Serialized public key.
+    pub public_key: Vec<u8>,
+    /// Signature of the public key by the identity key.
+    pub signature: Vec<u8>,
+}
+
+/// The signed pre-keys a device uploads when it is created.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceKeys {
+    /// Signed EC pre-key for the ACI identity.
+    pub aci_signed_pre_key: SignedKey,
+    /// Signed EC pre-key for the PNI identity.
+    pub pni_signed_pre_key: SignedKey,
+    /// Kyber last resort key for the ACI identity.
+    pub aci_kem_last_resort_key: SignedKey,
+    /// Kyber last resort key for the PNI identity.
+    pub pni_kem_last_resort_key: SignedKey,
+}
+
+/// Everything needed to register an account with its primary device.
+#[derive(Debug, Clone)]
+pub struct Registration {
+    /// Verified phone number.
+    pub number: PhoneNumber,
+    /// Serialized ACI identity key.
+    pub aci_identity_key: Vec<u8>,
+    /// Serialized PNI identity key.
+    pub pni_identity_key: Vec<u8>,
+    /// Account settings.
+    pub settings: AccountSettings,
+    /// Hash of the primary device's password.
+    pub auth_token: SaltedTokenHash,
+    /// Primary device settings.
+    pub device: DeviceSettings,
+    /// Primary device signed pre-keys.
+    pub keys: DeviceKeys,
+}
+
+/// Which identity of an account a key belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityType {
+    /// The account identity.
+    Aci,
+    /// The phone number identity.
+    Pni,
+}
+
+impl IdentityType {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Aci => "aci",
+            Self::Pni => "pni",
+        }
+    }
+}
+
+/// Milliseconds in a day.
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// Rounds a timestamp down to the start of its day, to limit how precisely the
+/// server records device activity.
+pub fn start_of_day(millis: i64) -> i64 {
+    millis - millis.rem_euclid(DAY_MS)
+}
+
+impl FromRow<'_, SqliteRow> for Account {
+    fn from_row(row: &SqliteRow) -> sqlx::Result<Self> {
+        let number: String = row.try_get("number")?;
+        Ok(Self {
+            aci: row.try_get::<Hyphenated, _>("aci")?.into_uuid(),
+            pni: row.try_get::<Hyphenated, _>("pni")?.into_uuid(),
+            number: number
+                .parse()
+                .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
+            aci_identity_key: row.try_get("aci_identity_key")?,
+            pni_identity_key: row.try_get("pni_identity_key")?,
+            settings: AccountSettings {
+                unidentified_access_key: row.try_get("unidentified_access_key")?,
+                unrestricted_unidentified_access: row
+                    .try_get("unrestricted_unidentified_access")?,
+                discoverable_by_phone_number: row.try_get("discoverable_by_phone_number")?,
+                registration_lock: row.try_get("registration_lock")?,
+            },
+            created_at: row.try_get("created_at")?,
+        })
+    }
+}
+
+impl FromRow<'_, SqliteRow> for Device {
+    fn from_row(row: &SqliteRow) -> sqlx::Result<Self> {
+        let device_id: u8 = row.try_get("device_id")?;
+        let capabilities: String = row.try_get("capabilities")?;
+        Ok(Self {
+            aci: row.try_get::<Hyphenated, _>("aci")?.into_uuid(),
+            device_id: DeviceId::new(device_id)
+                .ok_or_else(|| sqlx::Error::Decode("device ID out of range".into()))?,
+            auth_token: SaltedTokenHash {
+                hash: row.try_get("auth_token_hash")?,
+                salt: row.try_get("auth_token_salt")?,
+            },
+            settings: DeviceSettings {
+                name: row.try_get("name")?,
+                registration_id: row.try_get("registration_id")?,
+                pni_registration_id: row.try_get("pni_registration_id")?,
+                capabilities: serde_json::from_str(&capabilities)
+                    .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
+                fetches_messages: row.try_get("fetches_messages")?,
+                user_agent: row.try_get("user_agent")?,
+            },
+            created_at: row.try_get("created_at")?,
+            last_seen: row.try_get("last_seen")?,
+        })
+    }
+}
+
+impl Database {
+    /// Registers an account with a primary device, at time `now`.
+    ///
+    /// If an account with the same phone number exists, it is taken over: it keeps
+    /// its ACI and PNI, but all its devices and their keys are replaced. Returns the
+    /// account and whether an existing account was taken over.
+    pub async fn register(
+        &self,
+        registration: &Registration,
+        now: i64,
+    ) -> anyhow::Result<(Account, bool)> {
+        let mut tx = self.begin_write().await?;
+        let number = registration.number.as_str();
+
+        let pni = match sqlx::query_scalar::<_, Hyphenated>(
+            "SELECT pni FROM phone_number_identifiers WHERE number = ?",
+        )
+        .bind(number)
+        .fetch_optional(&mut *tx)
+        .await?
+        {
+            Some(pni) => pni.into_uuid(),
+            None => {
+                let pni = Uuid::new_v4();
+                sqlx::query("INSERT INTO phone_number_identifiers (number, pni) VALUES (?, ?)")
+                    .bind(number)
+                    .bind(pni.hyphenated())
+                    .execute(&mut *tx)
+                    .await?;
+                pni
+            }
+        };
+
+        let existing =
+            sqlx::query_scalar::<_, Hyphenated>("SELECT aci FROM accounts WHERE number = ?")
+                .bind(number)
+                .fetch_optional(&mut *tx)
+                .await?
+                .map(Hyphenated::into_uuid);
+
+        let settings = &registration.settings;
+        let aci = match existing {
+            Some(aci) => {
+                sqlx::query("DELETE FROM devices WHERE aci = ?")
+                    .bind(aci.hyphenated())
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query(
+                    "UPDATE accounts SET
+                        aci_identity_key = ?, pni_identity_key = ?, unidentified_access_key = ?,
+                        unrestricted_unidentified_access = ?, discoverable_by_phone_number = ?,
+                        registration_lock = ?
+                     WHERE aci = ?",
+                )
+                .bind(&registration.aci_identity_key)
+                .bind(&registration.pni_identity_key)
+                .bind(&settings.unidentified_access_key)
+                .bind(settings.unrestricted_unidentified_access)
+                .bind(settings.discoverable_by_phone_number)
+                .bind(&settings.registration_lock)
+                .bind(aci.hyphenated())
+                .execute(&mut *tx)
+                .await?;
+                aci
+            }
+            None => {
+                let aci = Uuid::new_v4();
+                sqlx::query(
+                    "INSERT INTO accounts (
+                        aci, pni, number, aci_identity_key, pni_identity_key,
+                        unidentified_access_key, unrestricted_unidentified_access,
+                        discoverable_by_phone_number, registration_lock, created_at
+                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                )
+                .bind(aci.hyphenated())
+                .bind(pni.hyphenated())
+                .bind(number)
+                .bind(&registration.aci_identity_key)
+                .bind(&registration.pni_identity_key)
+                .bind(&settings.unidentified_access_key)
+                .bind(settings.unrestricted_unidentified_access)
+                .bind(settings.discoverable_by_phone_number)
+                .bind(&settings.registration_lock)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+                aci
+            }
+        };
+
+        insert_device(
+            &mut tx,
+            aci,
+            DeviceId::PRIMARY,
+            &registration.auth_token,
+            &registration.device,
+            now,
+        )
+        .await?;
+        insert_device_keys(&mut tx, aci, DeviceId::PRIMARY, &registration.keys).await?;
+
+        let account = sqlx::query_as("SELECT * FROM accounts WHERE aci = ?")
+            .bind(aci.hyphenated())
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok((account, existing.is_some()))
+    }
+
+    /// Looks up an account by its ACI.
+    pub async fn account(&self, aci: Uuid) -> anyhow::Result<Option<Account>> {
+        Ok(sqlx::query_as("SELECT * FROM accounts WHERE aci = ?")
+            .bind(aci.hyphenated())
+            .fetch_optional(self.pool())
+            .await?)
+    }
+
+    /// Looks up an account by its phone number.
+    pub async fn account_by_number(&self, number: &PhoneNumber) -> anyhow::Result<Option<Account>> {
+        Ok(sqlx::query_as("SELECT * FROM accounts WHERE number = ?")
+            .bind(number.as_str())
+            .fetch_optional(self.pool())
+            .await?)
+    }
+
+    /// Looks up a device.
+    pub async fn device(&self, aci: Uuid, device_id: DeviceId) -> anyhow::Result<Option<Device>> {
+        Ok(
+            sqlx::query_as("SELECT * FROM devices WHERE aci = ? AND device_id = ?")
+                .bind(aci.hyphenated())
+                .bind(device_id.get())
+                .fetch_optional(self.pool())
+                .await?,
+        )
+    }
+
+    /// Lists the devices of an account, ordered by device ID.
+    pub async fn devices(&self, aci: Uuid) -> anyhow::Result<Vec<Device>> {
+        Ok(
+            sqlx::query_as("SELECT * FROM devices WHERE aci = ? ORDER BY device_id")
+                .bind(aci.hyphenated())
+                .fetch_all(self.pool())
+                .await?,
+        )
+    }
+
+    /// Looks up a signed EC pre-key of a device.
+    pub async fn ec_signed_pre_key(
+        &self,
+        aci: Uuid,
+        device_id: DeviceId,
+        identity: IdentityType,
+    ) -> anyhow::Result<Option<SignedKey>> {
+        signed_key(
+            self,
+            SignedKeyTable::EcSignedPreKeys,
+            aci,
+            device_id,
+            identity,
+        )
+        .await
+    }
+
+    /// Looks up the Kyber last resort key of a device.
+    pub async fn kem_last_resort_key(
+        &self,
+        aci: Uuid,
+        device_id: DeviceId,
+        identity: IdentityType,
+    ) -> anyhow::Result<Option<SignedKey>> {
+        signed_key(
+            self,
+            SignedKeyTable::KemLastResortKeys,
+            aci,
+            device_id,
+            identity,
+        )
+        .await
+    }
+}
+
+/// The tables holding signed pre-keys.
+#[derive(Debug, Clone, Copy)]
+enum SignedKeyTable {
+    EcSignedPreKeys,
+    KemLastResortKeys,
+}
+
+impl SignedKeyTable {
+    fn select_sql(self) -> &'static str {
+        match self {
+            Self::EcSignedPreKeys => {
+                "SELECT key_id, public_key, signature FROM ec_signed_pre_keys
+                 WHERE aci = ? AND device_id = ? AND identity = ?"
+            }
+            Self::KemLastResortKeys => {
+                "SELECT key_id, public_key, signature FROM kem_last_resort_keys
+                 WHERE aci = ? AND device_id = ? AND identity = ?"
+            }
+        }
+    }
+
+    fn upsert_sql(self) -> &'static str {
+        match self {
+            Self::EcSignedPreKeys => {
+                "INSERT OR REPLACE INTO ec_signed_pre_keys
+                    (aci, device_id, identity, key_id, public_key, signature)
+                 VALUES (?, ?, ?, ?, ?, ?)"
+            }
+            Self::KemLastResortKeys => {
+                "INSERT OR REPLACE INTO kem_last_resort_keys
+                    (aci, device_id, identity, key_id, public_key, signature)
+                 VALUES (?, ?, ?, ?, ?, ?)"
+            }
+        }
+    }
+}
+
+async fn signed_key(
+    db: &Database,
+    table: SignedKeyTable,
+    aci: Uuid,
+    device_id: DeviceId,
+    identity: IdentityType,
+) -> anyhow::Result<Option<SignedKey>> {
+    let row: Option<(u32, Vec<u8>, Vec<u8>)> = sqlx::query_as(table.select_sql())
+        .bind(aci.hyphenated())
+        .bind(device_id.get())
+        .bind(identity.as_str())
+        .fetch_optional(db.pool())
+        .await?;
+    Ok(row.map(|(key_id, public_key, signature)| SignedKey {
+        key_id,
+        public_key,
+        signature,
+    }))
+}
+
+async fn insert_device(
+    conn: &mut SqliteConnection,
+    aci: Uuid,
+    device_id: DeviceId,
+    auth_token: &SaltedTokenHash,
+    settings: &DeviceSettings,
+    now: i64,
+) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO devices (
+            aci, device_id, name, auth_token_hash, auth_token_salt, registration_id,
+            pni_registration_id, capabilities, fetches_messages, user_agent, created_at, last_seen
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(aci.hyphenated())
+    .bind(device_id.get())
+    .bind(&settings.name)
+    .bind(&auth_token.hash)
+    .bind(&auth_token.salt)
+    .bind(settings.registration_id)
+    .bind(settings.pni_registration_id)
+    .bind(serde_json::to_string(&settings.capabilities)?)
+    .bind(settings.fetches_messages)
+    .bind(&settings.user_agent)
+    .bind(now)
+    .bind(start_of_day(now))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+async fn insert_device_keys(
+    conn: &mut SqliteConnection,
+    aci: Uuid,
+    device_id: DeviceId,
+    keys: &DeviceKeys,
+) -> anyhow::Result<()> {
+    use SignedKeyTable::{EcSignedPreKeys, KemLastResortKeys};
+    let rows = [
+        (EcSignedPreKeys, IdentityType::Aci, &keys.aci_signed_pre_key),
+        (EcSignedPreKeys, IdentityType::Pni, &keys.pni_signed_pre_key),
+        (
+            KemLastResortKeys,
+            IdentityType::Aci,
+            &keys.aci_kem_last_resort_key,
+        ),
+        (
+            KemLastResortKeys,
+            IdentityType::Pni,
+            &keys.pni_kem_last_resort_key,
+        ),
+    ];
+    for (table, identity, key) in rows {
+        sqlx::query(table.upsert_sql())
+            .bind(aci.hyphenated())
+            .bind(device_id.get())
+            .bind(identity.as_str())
+            .bind(key.key_id)
+            .bind(&key.public_key)
+            .bind(&key.signature)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    fn key(key_id: u32) -> SignedKey {
+        SignedKey {
+            key_id,
+            public_key: vec![key_id as u8; 33],
+            signature: vec![0; 64],
+        }
+    }
+
+    /// Builds a registration with placeholder keys for storage tests.
+    pub(crate) fn registration(number: &str, password: &str) -> Registration {
+        Registration {
+            number: number.parse().unwrap(),
+            aci_identity_key: vec![1; 33],
+            pni_identity_key: vec![2; 33],
+            settings: AccountSettings {
+                unidentified_access_key: Some(vec![3; 16]),
+                unrestricted_unidentified_access: false,
+                discoverable_by_phone_number: true,
+                registration_lock: None,
+            },
+            auth_token: SaltedTokenHash::generate(password, &mut StdRng::seed_from_u64(0)),
+            device: DeviceSettings {
+                name: None,
+                registration_id: 1,
+                pni_registration_id: 2,
+                capabilities: vec!["storage".into()],
+                fetches_messages: true,
+                user_agent: Some("test".into()),
+            },
+            keys: DeviceKeys {
+                aci_signed_pre_key: key(1),
+                pni_signed_pre_key: key(2),
+                aci_kem_last_resort_key: key(3),
+                pni_kem_last_resort_key: key(4),
+            },
+        }
+    }
+
+    async fn database() -> (tempfile::TempDir, Database) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path()).await.unwrap();
+        (dir, db)
+    }
+
+    #[test]
+    fn start_of_day_rounds_down() {
+        assert_eq!(start_of_day(0), 0);
+        assert_eq!(start_of_day(DAY_MS - 1), 0);
+        assert_eq!(start_of_day(DAY_MS + 5), DAY_MS);
+    }
+
+    #[tokio::test]
+    async fn register_new_account() {
+        let (_dir, db) = database().await;
+        let registration = registration("+14155550100", "pw");
+        let (account, reregistered) = db.register(&registration, DAY_MS + 7).await.unwrap();
+        assert!(!reregistered);
+        assert_ne!(account.aci, account.pni);
+        assert_eq!(account.number, registration.number);
+        assert_eq!(account.settings, registration.settings);
+        assert_eq!(account.created_at, DAY_MS + 7);
+
+        assert_eq!(
+            db.account(account.aci).await.unwrap(),
+            Some(account.clone())
+        );
+        assert_eq!(
+            db.account_by_number(&registration.number).await.unwrap(),
+            Some(account.clone())
+        );
+
+        let device = db
+            .device(account.aci, DeviceId::PRIMARY)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(device.auth_token.verify("pw"));
+        assert_eq!(device.settings, registration.device);
+        assert_eq!(device.last_seen, DAY_MS);
+        assert_eq!(db.devices(account.aci).await.unwrap(), vec![device]);
+
+        let ec = db
+            .ec_signed_pre_key(account.aci, DeviceId::PRIMARY, IdentityType::Pni)
+            .await
+            .unwrap();
+        assert_eq!(ec, Some(key(2)));
+        let kem = db
+            .kem_last_resort_key(account.aci, DeviceId::PRIMARY, IdentityType::Aci)
+            .await
+            .unwrap();
+        assert_eq!(kem, Some(key(3)));
+    }
+
+    #[tokio::test]
+    async fn reregister_keeps_identifiers_and_replaces_device() {
+        let (_dir, db) = database().await;
+        let (first, _) = db
+            .register(&registration("+14155550100", "old"), 0)
+            .await
+            .unwrap();
+
+        let mut second = registration("+14155550100", "new");
+        second.aci_identity_key = vec![9; 33];
+        second.keys.aci_signed_pre_key = key(10);
+        let (account, reregistered) = db.register(&second, 5).await.unwrap();
+        assert!(reregistered);
+        assert_eq!(account.aci, first.aci);
+        assert_eq!(account.pni, first.pni);
+        assert_eq!(account.aci_identity_key, vec![9; 33]);
+        assert_eq!(account.created_at, 0);
+
+        let device = db
+            .device(account.aci, DeviceId::PRIMARY)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(device.auth_token.verify("new"));
+        assert!(!device.auth_token.verify("old"));
+        let ec = db
+            .ec_signed_pre_key(account.aci, DeviceId::PRIMARY, IdentityType::Aci)
+            .await
+            .unwrap();
+        assert_eq!(ec, Some(key(10)));
+    }
+
+    #[tokio::test]
+    async fn different_numbers_get_different_identifiers() {
+        let (_dir, db) = database().await;
+        let (a, _) = db
+            .register(&registration("+14155550100", "a"), 0)
+            .await
+            .unwrap();
+        let (b, _) = db
+            .register(&registration("+14155550101", "b"), 0)
+            .await
+            .unwrap();
+        assert_ne!(a.aci, b.aci);
+        assert_ne!(a.pni, b.pni);
+    }
+
+    #[tokio::test]
+    async fn missing_records() {
+        let (_dir, db) = database().await;
+        let aci = Uuid::new_v4();
+        assert_eq!(db.account(aci).await.unwrap(), None);
+        assert_eq!(db.device(aci, DeviceId::PRIMARY).await.unwrap(), None);
+        assert!(db.devices(aci).await.unwrap().is_empty());
+        let number = "+14155550100".parse().unwrap();
+        assert_eq!(db.account_by_number(&number).await.unwrap(), None);
+    }
+}

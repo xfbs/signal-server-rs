@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod auth;
+pub mod base64;
 pub mod cli;
 pub mod config;
 pub mod db;

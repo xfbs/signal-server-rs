@@ -102,3 +102,66 @@ impl TestServer {
         self.json(Method::PATCH, uri, None, Some(body)).await
     }
 }
+
+/// Builds a Basic `Authorization` header value.
+pub fn basic_auth(username: &str, password: &str) -> String {
+    format!(
+        "Basic {}",
+        crate::base64::encode(format!("{username}:{password}"))
+    )
+}
+
+/// Builds a valid registration request body with fresh keys.
+pub fn registration_body(session_id: &str) -> Value {
+    use crate::api::entities::tests::{signed_ec_key, signed_kem_key};
+    use libsignal_protocol::IdentityKeyPair;
+
+    let mut rng = rand::rng();
+    let aci = IdentityKeyPair::generate(&mut rng);
+    let pni = IdentityKeyPair::generate(&mut rng);
+    serde_json::json!({
+        "sessionId": session_id,
+        "accountAttributes": {
+            "fetchesMessages": true,
+            "registrationId": 1,
+            "pniRegistrationId": 2,
+            "capabilities": {"storage": true},
+            "unidentifiedAccessKey": crate::base64::encode([7u8; 16]),
+        },
+        "skipDeviceTransfer": false,
+        "aciIdentityKey": crate::base64::encode(aci.identity_key().serialize()),
+        "pniIdentityKey": crate::base64::encode(pni.identity_key().serialize()),
+        "aciSignedPreKey": signed_ec_key(&aci, 1, &mut rng),
+        "pniSignedPreKey": signed_ec_key(&pni, 2, &mut rng),
+        "aciPqLastResortPreKey": signed_kem_key(&aci, 3, &mut rng),
+        "pniPqLastResortPreKey": signed_kem_key(&pni, 4, &mut rng),
+    })
+}
+
+impl TestServer {
+    /// Creates a verification session and returns its ID.
+    pub async fn session(&self, number: &str) -> String {
+        let (status, body) = self
+            .post(
+                "/v1/verification/session",
+                serde_json::json!({"number": number}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        body["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Creates a verified session, assuming any code is accepted.
+    pub async fn verified_session(&self, number: &str) -> String {
+        let id = self.session(number).await;
+        let path = format!("/v1/verification/session/{id}/code");
+        self.post(
+            &path,
+            serde_json::json!({"transport": "sms", "client": "test"}),
+        )
+        .await;
+        let (_, body) = self.put(&path, serde_json::json!({"code": "1"})).await;
+        assert_eq!(body["verified"], true);
+        id
+    }
+}
