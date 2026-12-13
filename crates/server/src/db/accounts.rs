@@ -17,8 +17,22 @@ pub struct AccountSettings {
     pub unrestricted_unidentified_access: bool,
     /// Whether the account can be found by its phone number.
     pub discoverable_by_phone_number: bool,
-    /// Registration lock token, if the account has one.
-    pub registration_lock: Option<String>,
+    /// Hash of the registration lock token, if the account has one.
+    pub registration_lock: Option<SaltedTokenHash>,
+}
+
+impl AccountSettings {
+    fn lock_hash(&self) -> Option<&str> {
+        self.registration_lock
+            .as_ref()
+            .map(|lock| lock.hash.as_str())
+    }
+
+    fn lock_salt(&self) -> Option<&str> {
+        self.registration_lock
+            .as_ref()
+            .map(|lock| lock.salt.as_str())
+    }
 }
 
 /// A stored account.
@@ -144,7 +158,13 @@ impl FromRow<'_, SqliteRow> for Account {
                 unrestricted_unidentified_access: row
                     .try_get("unrestricted_unidentified_access")?,
                 discoverable_by_phone_number: row.try_get("discoverable_by_phone_number")?,
-                registration_lock: row.try_get("registration_lock")?,
+                registration_lock: match (
+                    row.try_get("registration_lock")?,
+                    row.try_get("registration_lock_salt")?,
+                ) {
+                    (Some(hash), Some(salt)) => Some(SaltedTokenHash { hash, salt }),
+                    _ => None,
+                },
             },
             current_profile_version: row.try_get("current_profile_version")?,
             created_at: row.try_get("created_at")?,
@@ -239,7 +259,8 @@ impl Database {
                     "UPDATE accounts SET
                         aci_identity_key = ?, pni_identity_key = ?, unidentified_access_key = ?,
                         unrestricted_unidentified_access = ?, discoverable_by_phone_number = ?,
-                        registration_lock = ?, current_profile_version = NULL
+                        registration_lock = ?, registration_lock_salt = ?,
+                        current_profile_version = NULL
                      WHERE aci = ?",
                 )
                 .bind(&registration.aci_identity_key)
@@ -247,7 +268,8 @@ impl Database {
                 .bind(&settings.unidentified_access_key)
                 .bind(settings.unrestricted_unidentified_access)
                 .bind(settings.discoverable_by_phone_number)
-                .bind(&settings.registration_lock)
+                .bind(settings.lock_hash())
+                .bind(settings.lock_salt())
                 .bind(aci.hyphenated())
                 .execute(&mut *tx)
                 .await?;
@@ -259,8 +281,9 @@ impl Database {
                     "INSERT INTO accounts (
                         aci, pni, number, aci_identity_key, pni_identity_key,
                         unidentified_access_key, unrestricted_unidentified_access,
-                        discoverable_by_phone_number, registration_lock, created_at
-                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        discoverable_by_phone_number, registration_lock, registration_lock_salt,
+                        created_at
+                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(aci.hyphenated())
                 .bind(pni.hyphenated())
@@ -270,7 +293,8 @@ impl Database {
                 .bind(&settings.unidentified_access_key)
                 .bind(settings.unrestricted_unidentified_access)
                 .bind(settings.discoverable_by_phone_number)
-                .bind(&settings.registration_lock)
+                .bind(settings.lock_hash())
+                .bind(settings.lock_salt())
                 .bind(now)
                 .execute(&mut *tx)
                 .await?;
@@ -303,6 +327,32 @@ impl Database {
             .bind(aci.hyphenated())
             .fetch_optional(self.pool())
             .await?)
+    }
+
+    /// Hashes registration locks that were stored as plain tokens, before
+    /// locks were stored as hashes.
+    pub(super) async fn hash_plain_registration_locks(&self) -> anyhow::Result<()> {
+        let mut tx = self.begin_write().await?;
+        let plain: Vec<(Hyphenated, String)> = sqlx::query_as(
+            "SELECT aci, registration_lock FROM accounts
+             WHERE registration_lock IS NOT NULL AND registration_lock_salt IS NULL",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for (aci, token) in plain {
+            let lock = SaltedTokenHash::generate(&token, &mut rand::rng());
+            sqlx::query(
+                "UPDATE accounts SET registration_lock = ?, registration_lock_salt = ?
+                 WHERE aci = ?",
+            )
+            .bind(&lock.hash)
+            .bind(&lock.salt)
+            .bind(aci)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Lists all accounts, oldest first.
@@ -390,13 +440,15 @@ impl Database {
         sqlx::query(
             "UPDATE accounts SET
                 unidentified_access_key = ?, unrestricted_unidentified_access = ?,
-                discoverable_by_phone_number = ?, registration_lock = ?
+                discoverable_by_phone_number = ?, registration_lock = ?,
+                registration_lock_salt = ?
              WHERE aci = ?",
         )
         .bind(&account.unidentified_access_key)
         .bind(account.unrestricted_unidentified_access)
         .bind(account.discoverable_by_phone_number)
-        .bind(&account.registration_lock)
+        .bind(account.lock_hash())
+        .bind(account.lock_salt())
         .bind(aci.hyphenated())
         .execute(&mut *tx)
         .await?;
@@ -778,6 +830,35 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn hashes_plain_registration_locks_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path()).await.unwrap();
+        let (account, _) = db
+            .register(&registration("+14155550100", "pw"), 0)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE accounts SET registration_lock = 'token', registration_lock_salt = NULL",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
+        db.close().await;
+
+        let db = Database::open(dir.path()).await.unwrap();
+        let lock = db
+            .account(account.aci)
+            .await
+            .unwrap()
+            .unwrap()
+            .settings
+            .registration_lock
+            .unwrap();
+        assert_ne!(lock.hash, "token");
+        assert!(lock.verify("token"));
+    }
+
+    #[tokio::test]
     async fn update_attributes_changes_settings() {
         let (_dir, db) = database().await;
         let registration = registration("+14155550100", "pw");
@@ -787,7 +868,10 @@ pub(crate) mod tests {
             unidentified_access_key: None,
             unrestricted_unidentified_access: true,
             discoverable_by_phone_number: false,
-            registration_lock: Some("a".repeat(64)),
+            registration_lock: Some(SaltedTokenHash::generate(
+                &"a".repeat(64),
+                &mut StdRng::seed_from_u64(1),
+            )),
         };
         let device = DeviceSettings {
             name: Some(vec![1, 2, 3]),

@@ -4,6 +4,7 @@
 //! parse responses without changes.
 
 use super::ApiError;
+use crate::auth::SaltedTokenHash;
 use crate::db::{Account, AccountSettings, ConfirmedUsername, DeviceSettings, SignedKey};
 use libsignal_protocol::{IdentityKey, PublicKey, kem};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
@@ -246,8 +247,9 @@ impl AccountAttributes {
             discoverable_by_phone_number: self.discoverable_by_phone_number,
             registration_lock: self
                 .registration_lock
-                .clone()
-                .filter(|lock| !lock.is_empty()),
+                .as_deref()
+                .filter(|lock| !lock.is_empty())
+                .map(|lock| SaltedTokenHash::generate(lock, &mut rand::rng())),
         }
     }
 

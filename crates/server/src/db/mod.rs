@@ -62,7 +62,9 @@ impl Database {
             .busy_timeout(Duration::from_secs(5));
         let pool = SqlitePool::connect_with(options).await?;
         sqlx::migrate!().run(&pool).await?;
-        Ok(Self { pool })
+        let db = Self { pool };
+        db.hash_plain_registration_locks().await?;
+        Ok(db)
     }
 
     /// Returns the underlying connection pool.
