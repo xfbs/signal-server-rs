@@ -1,6 +1,7 @@
 //! End-to-end tests of sending and receiving messages over WebSockets.
 
 use serde_json::json;
+use signal_proto::textsecure::envelope;
 use std::time::Duration;
 use testclient::{Account, Client, Push, TestServer};
 
@@ -51,6 +52,12 @@ async fn encrypted_conversation() -> anyhow::Result<()> {
     assert_eq!(envelope.source_service_id(), alice.aci.as_bytes());
     assert_eq!(envelope.destination_service_id(), bob.aci.as_bytes());
     assert_eq!(bob.decrypt(&envelope).await?, b"hello bob");
+    // The server handles frames in order, so once the keepalive is answered
+    // the acknowledgement has produced a delivery receipt for Alice.
+    let keepalive = bob_socket
+        .request("GET", "/v1/keepalive", &[], None)
+        .await?;
+    assert_eq!(keepalive.status(), 200);
 
     // Alice is offline, so Bob's reply is stored until she connects.
     let message = bob
@@ -66,7 +73,14 @@ async fn encrypted_conversation() -> anyhow::Result<()> {
         .await?;
     assert!(status.is_success());
 
+    // When she connects, she learns that her message was delivered, then
+    // gets the reply.
     let mut alice_socket = client.connect(&alice).await?;
+    let receipt = alice_socket.next_envelope().await?;
+    assert_eq!(receipt.r#type(), envelope::Type::ServerDeliveryReceipt);
+    assert_eq!(receipt.source_service_id(), bob.aci.as_bytes());
+    assert_eq!(receipt.source_device(), 1);
+    assert_eq!(receipt.client_timestamp(), 1);
     let envelope = alice_socket.next_envelope().await?;
     assert_eq!(envelope.client_timestamp(), 2);
     assert_eq!(alice.decrypt(&envelope).await?, b"hi alice");

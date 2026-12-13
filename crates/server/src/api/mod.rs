@@ -20,6 +20,7 @@ mod numbers;
 mod profiles;
 mod protobuf;
 mod provisioning;
+mod receipts;
 mod registration;
 mod registration_lock;
 pub mod remote_config;

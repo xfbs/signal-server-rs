@@ -5,9 +5,11 @@
 //! requests, handled by the same router as HTTP requests and authenticated as the
 //! device that opened the socket. The server sends stored messages to the
 //! device as `PUT /api/v1/message` requests, and deletes each message when the
-//! client acknowledges it with a successful response.
+//! client acknowledges it with a successful response. Acknowledging a message
+//! from an identified sender sends that sender a delivery receipt.
 
 use super::auth::AuthenticatedDevice;
+use super::receipts::DeliveryReceipt;
 use super::{AppState, ClientIp, now_millis};
 use crate::delivery::Event;
 use axum::body::Body;
@@ -70,6 +72,14 @@ async fn upgrade(
     })
 }
 
+/// A stored message sent to the client and not yet acknowledged.
+struct InFlight {
+    /// Row ID of the stored message.
+    message_id: i64,
+    /// Receipt to send once the client acknowledges the message.
+    receipt: Option<DeliveryReceipt>,
+}
+
 /// State of one open socket.
 struct Connection {
     state: AppState,
@@ -81,8 +91,8 @@ struct Connection {
     outgoing: mpsc::UnboundedSender<Vec<u8>>,
     outgoing_rx: Option<mpsc::UnboundedReceiver<Vec<u8>>>,
     next_request_id: u64,
-    /// Stored message IDs of messages sent but not yet acknowledged, by request ID.
-    in_flight: HashMap<u64, i64>,
+    /// Messages sent but not yet acknowledged, by request ID.
+    in_flight: HashMap<u64, InFlight>,
     /// Highest stored message ID sent on this connection.
     last_sent: i64,
     queue_empty_sent: bool,
@@ -202,22 +212,31 @@ impl Connection {
     }
 
     async fn handle_response(&mut self, response: WebSocketResponseMessage) {
-        let Some(message_id) = self.in_flight.remove(&response.id()) else {
+        let Some(in_flight) = self.in_flight.remove(&response.id()) else {
             return;
         };
         let (Some(auth), true) = (self.auth, (200..300).contains(&response.status())) else {
             return;
         };
-        if let Err(error) = self
+        let deleted = self
             .state
             .db
-            .delete_message(auth.aci, auth.device_id, message_id)
-            .await
-        {
-            tracing::error!(
+            .delete_message(auth.aci, auth.device_id, in_flight.message_id)
+            .await;
+        match (deleted, in_flight.receipt) {
+            (Ok(true), Some(receipt)) => {
+                if let Err(error) = receipt.send(&self.state).await {
+                    tracing::error!(
+                        error = format!("{error:#}"),
+                        "sending delivery receipt failed"
+                    );
+                }
+            }
+            (Ok(_), _) => {}
+            (Err(error), _) => tracing::error!(
                 error = format!("{error:#}"),
                 "deleting delivered message failed"
-            );
+            ),
         }
     }
 
@@ -235,8 +254,13 @@ impl Connection {
                 .await?;
             let count = messages.len();
             for message in messages {
+                let receipt = DeliveryReceipt::for_envelope(&message.envelope, auth.device_id);
                 let id = self.send_request("/api/v1/message", Some(message.envelope));
-                self.in_flight.insert(id, message.id);
+                let in_flight = InFlight {
+                    message_id: message.id,
+                    receipt,
+                };
+                self.in_flight.insert(id, in_flight);
                 self.last_sent = message.id;
             }
             if count < PAGE_SIZE as usize {
