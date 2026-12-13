@@ -4,8 +4,10 @@
 //! process. The binary in `main.rs` is a thin wrapper around it, so that tests can
 //! start a server in-process.
 
+pub mod auth;
 pub mod cli;
 pub mod config;
 pub mod db;
 pub mod http;
+pub mod identifiers;
 pub mod keys;
