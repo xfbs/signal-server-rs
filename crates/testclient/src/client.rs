@@ -37,8 +37,18 @@ pub struct Identity {
 impl Identity {
     /// Generates an identity with a signed pre-key and a Kyber last resort key.
     pub async fn generate(signed_pre_key_id: u32, kem_key_id: u32) -> anyhow::Result<Self> {
+        let key_pair = IdentityKeyPair::generate(&mut rand::rng());
+        Self::with_key_pair(key_pair, signed_pre_key_id, kem_key_id).await
+    }
+
+    /// Creates the state of another device sharing the identity `key_pair`, with
+    /// its own registration ID and pre-keys.
+    pub async fn with_key_pair(
+        key_pair: IdentityKeyPair,
+        signed_pre_key_id: u32,
+        kem_key_id: u32,
+    ) -> anyhow::Result<Self> {
         let mut rng = rand::rng();
-        let key_pair = IdentityKeyPair::generate(&mut rng);
         let registration_id = rng.random_range(1..=0x3FFF);
         let now = Timestamp::from_epoch_millis(0);
 
@@ -131,12 +141,14 @@ impl Identity {
     }
 }
 
-/// A registered account, as seen from its primary device.
+/// A registered account, as seen from one of its devices.
 pub struct Account {
     /// Account identifier.
     pub aci: Uuid,
     /// Phone number identifier.
     pub pni: Uuid,
+    /// ID of the device this account state belongs to.
+    pub device_id: u8,
     /// Phone number.
     pub number: String,
     /// Device password.
@@ -161,16 +173,21 @@ impl Account {
         String::from_utf8_lossy(&version.hex_bytes()).into_owned()
     }
 
-    /// Username for Basic auth: the ACI, which implies the primary device.
+    /// Username for Basic auth: the ACI for the primary device, followed by the
+    /// device ID for linked devices.
     pub fn username(&self) -> String {
-        self.aci.to_string()
+        if self.device_id == 1 {
+            self.aci.to_string()
+        } else {
+            format!("{}.{}", self.aci, self.device_id)
+        }
     }
 
-    /// Protocol address of this account's primary device.
+    /// Protocol address of this device.
     pub fn address(&self) -> ProtocolAddress {
         ProtocolAddress::new(
             self.aci.to_string(),
-            DeviceId::new(1).expect("valid device ID"),
+            DeviceId::new(self.device_id).expect("valid device ID"),
         )
     }
 
@@ -274,7 +291,7 @@ impl Account {
             Timestamp::from_epoch_millis(u64::try_from(now.as_millis())?),
             None,
             self.aci.to_string(),
-            DeviceId::new(1)?,
+            DeviceId::new(self.device_id)?,
             &mut store.identity_store,
             &mut store.session_store,
             &mut store.pre_key_store,
@@ -405,6 +422,7 @@ impl Client {
         Ok(Account {
             aci: parse_uuid(&response["uuid"])?,
             pni: parse_uuid(&response["pni"])?,
+            device_id: 1,
             number: number.to_owned(),
             password,
             profile_key,
@@ -481,6 +499,113 @@ impl Client {
             Some((&account.username(), &account.password)),
         )
         .await
+    }
+
+    /// Opens a provisioning WebSocket, as a device that wants to be linked.
+    pub async fn connect_provisioning(&self) -> anyhow::Result<crate::Socket> {
+        crate::Socket::connect_path(&self.base_url, "/v1/websocket/provisioning/", None).await
+    }
+
+    /// Asks for a link token as `account`, and returns the token and its
+    /// identifier.
+    pub async fn link_token(&self, account: &Account) -> anyhow::Result<(String, String)> {
+        let body =
+            expect_json(self.authenticated(account, Method::GET, "/v1/devices/provisioning/code"))
+                .await?;
+        let field = |name: &str| {
+            body[name]
+                .as_str()
+                .map(str::to_owned)
+                .with_context(|| format!("missing {name}"))
+        };
+        Ok((field("verificationCode")?, field("tokenIdentifier")?))
+    }
+
+    /// Sends a provisioning message to a provisioning address as `account`.
+    pub async fn send_provisioning(
+        &self,
+        account: &Account,
+        address: &str,
+        message: &[u8],
+    ) -> anyhow::Result<StatusCode> {
+        let path = format!("/v1/provisioning/{address}");
+        let response = self
+            .authenticated(account, Method::PUT, &path)
+            .json(&json!({"body": base64::encode(message)}))
+            .send()
+            .await?;
+        Ok(response.status())
+    }
+
+    /// Links a new device to the account of `primary` with a link token, and
+    /// returns the account state of the new device.
+    ///
+    /// A real client learns the identity keys and profile key from the
+    /// provisioning message. Here they are copied from the primary device.
+    pub async fn link_device(&self, primary: &Account, token: &str) -> anyhow::Result<Account> {
+        let aci_identity = Identity::with_key_pair(primary.aci_identity.key_pair, 21, 22).await?;
+        let pni_identity = Identity::with_key_pair(primary.pni_identity.key_pair, 23, 24).await?;
+        let password = base64::encode(rand::random::<[u8; 18]>());
+        let body = json!({
+            "verificationCode": token,
+            "accountAttributes": {
+                "fetchesMessages": true,
+                "registrationId": aci_identity.registration_id,
+                "pniRegistrationId": pni_identity.registration_id,
+                "name": base64::encode(b"linked device"),
+                "capabilities": {"storage": true},
+            },
+            "aciSignedPreKey": aci_identity.signed_pre_key_json()?,
+            "pniSignedPreKey": pni_identity.signed_pre_key_json()?,
+            "aciPqLastResortPreKey": aci_identity.kem_last_resort_key_json()?,
+            "pniPqLastResortPreKey": pni_identity.kem_last_resort_key_json()?,
+        });
+        let response = expect_json(
+            self.request(Method::PUT, "/v1/devices/link")
+                .basic_auth(&primary.number, Some(&password))
+                .json(&body),
+        )
+        .await?;
+        let device_id = response["deviceId"].as_u64().context("missing device ID")?;
+        Ok(Account {
+            aci: parse_uuid(&response["uuid"])?,
+            pni: parse_uuid(&response["pni"])?,
+            device_id: u8::try_from(device_id)?,
+            number: primary.number.clone(),
+            password,
+            profile_key: primary.profile_key,
+            access_key: primary.access_key,
+            aci_identity,
+            pni_identity,
+        })
+    }
+
+    /// Waits for a device to be linked with the token named by `identifier`,
+    /// and returns the status code with the device information.
+    pub async fn wait_for_linked_device(
+        &self,
+        account: &Account,
+        identifier: &str,
+        timeout_seconds: u32,
+    ) -> anyhow::Result<(StatusCode, Value)> {
+        let path =
+            format!("/v1/devices/wait_for_linked_device/{identifier}?timeout={timeout_seconds}");
+        send_for_json(self.authenticated(account, Method::GET, &path)).await
+    }
+
+    /// Lists the devices of the account.
+    pub async fn devices(&self, account: &Account) -> anyhow::Result<Value> {
+        expect_json(self.authenticated(account, Method::GET, "/v1/devices")).await
+    }
+
+    /// Removes a device from the account.
+    pub async fn remove_device(&self, account: &Account, device_id: u8) -> anyhow::Result<()> {
+        let path = format!("/v1/devices/{device_id}");
+        let response = self
+            .authenticated(account, Method::DELETE, &path)
+            .send()
+            .await?;
+        expect_status(response.status(), StatusCode::NO_CONTENT)
     }
 
     /// Opens an unauthenticated WebSocket.

@@ -42,7 +42,17 @@ impl Socket {
         base_url: &str,
         credentials: Option<(&str, &str)>,
     ) -> anyhow::Result<Self> {
-        let url = format!("{}/v1/websocket/", base_url.replacen("http", "ws", 1));
+        Self::connect_path(base_url, "/v1/websocket/", credentials).await
+    }
+
+    /// Connects to the socket at `path`, authenticated if `credentials` are
+    /// given.
+    pub async fn connect_path(
+        base_url: &str,
+        path: &str,
+        credentials: Option<(&str, &str)>,
+    ) -> anyhow::Result<Self> {
+        let url = format!("{}{path}", base_url.replacen("http", "ws", 1));
         let mut request = url.into_client_request()?;
         if let Some((username, password)) = credentials {
             let token = signal_server_rs::base64::encode(format!("{username}:{password}"));
@@ -126,6 +136,19 @@ impl Socket {
 
     /// Waits for the next request from the server and answers it with `status`.
     pub async fn next_push(&mut self, status: u32) -> anyhow::Result<Push> {
+        let request = self.next_request(status).await?;
+        match (request.verb(), request.path()) {
+            ("PUT", "/api/v1/message") => {
+                Ok(Push::Envelope(Box::new(Envelope::decode(request.body())?)))
+            }
+            ("PUT", "/api/v1/queue/empty") => Ok(Push::QueueEmpty),
+            (verb, path) => bail!("unexpected request {verb} {path}"),
+        }
+    }
+
+    /// Waits for the next request from the server, answers it with `status`
+    /// and returns it.
+    pub async fn next_request(&mut self, status: u32) -> anyhow::Result<WebSocketRequestMessage> {
         let request = tokio::time::timeout(TIMEOUT, self.requests.recv())
             .await?
             .context("socket closed")?;
@@ -142,13 +165,7 @@ impl Socket {
         };
         self.outgoing
             .send(WsMessage::Binary(response.encode_to_vec().into()))?;
-        match (request.verb(), request.path()) {
-            ("PUT", "/api/v1/message") => {
-                Ok(Push::Envelope(Box::new(Envelope::decode(request.body())?)))
-            }
-            ("PUT", "/api/v1/queue/empty") => Ok(Push::QueueEmpty),
-            (verb, path) => bail!("unexpected request {verb} {path}"),
-        }
+        Ok(request)
     }
 
     /// Acknowledges pushes until the next envelope arrives, and returns it.
@@ -165,5 +182,14 @@ impl Socket {
         tokio::time::timeout(wait, self.requests.recv())
             .await
             .is_err()
+    }
+
+    /// Returns true if the server closes the socket within `wait`, without
+    /// sending another request.
+    pub async fn is_closed(&mut self, wait: Duration) -> bool {
+        matches!(
+            tokio::time::timeout(wait, self.requests.recv()).await,
+            Ok(None)
+        )
     }
 }
