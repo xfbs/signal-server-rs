@@ -12,6 +12,7 @@ mod error;
 mod keys;
 mod messages;
 mod multi_recipient;
+mod profiles;
 mod registration;
 #[cfg(test)]
 mod test_util;
@@ -81,6 +82,7 @@ pub fn router(state: AppState) -> Router {
         .merge(websocket::router())
         .merge(certificates::router())
         .merge(cdn::router())
+        .merge(profiles::router())
         .with_state(state)
 }
 

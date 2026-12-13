@@ -91,10 +91,10 @@ Status is one of `todo`, `done` or `won't do`.
 | POST | `/v1/subscription/boost/receipt_credentials` | `OneTimeDonationController.createBoostReceiptCredential` | won't do | Donations are out of scope. |
 | GET | `/v1/payments/auth` | `PaymentsController.getAuth` | won't do | Payments are out of scope. |
 | GET | `/v1/payments/conversions` | `PaymentsController.getConversions` | won't do | Payments are out of scope. |
-| PUT | `/v1/profile` | `ProfileController.setProfile` | todo |  |
-| GET | `/v1/profile/{identifier}/{version}` | `ProfileController.getProfile` | todo |  |
-| GET | `/v1/profile/{identifier}/{version}/{credentialRequest}` | `ProfileController.getProfile` | todo |  |
-| GET | `/v1/profile/{identifier}` | `ProfileController.getUnversionedProfile` | todo |  |
+| PUT | `/v1/profile` | `ProfileController.setProfile` | done | Badges are ignored. Payment addresses are never forbidden. |
+| GET | `/v1/profile/{identifier}/{version}` | `ProfileController.getProfile` | done |  |
+| GET | `/v1/profile/{identifier}/{version}/{credentialRequest}` | `ProfileController.getProfile` | done |  |
+| GET | `/v1/profile/{identifier}` | `ProfileController.getUnversionedProfile` | done |  |
 | POST | `/v1/profile/identity_check/batch` | `ProfileController.runBatchIdentityCheck` | todo |  |
 | PUT | `/v1/provisioning/{destination}` | `ProvisioningController.sendProvisioningMessage` | todo |  |
 | POST | `/v1/registration` | `RegistrationController.register` | done | Phone number and session only. Registration lock is not enforced yet. |
@@ -148,3 +148,5 @@ The server sends these requests to clients over a WebSocket.
 | Method | Path | Status | Notes |
 |---|---|---|---|
 | GET | `/health` | done | Health check, fails if the database does not answer. |
+| POST | `/cdn0` | done | Accepts avatar uploads with a form signed by `PUT /v1/profile`. Stands in for the CDN that clients upload to. |
+| GET | `/cdn0/{name}` | done | Serves uploaded files, such as `profiles/{id}` avatars. |

@@ -18,6 +18,11 @@ pub fn encode(bytes: impl AsRef<[u8]>) -> String {
     STANDARD.encode(bytes)
 }
 
+/// Encodes bytes as padded URL-safe base64, as used in object names.
+pub fn encode_url(bytes: impl AsRef<[u8]>) -> String {
+    base64::engine::general_purpose::URL_SAFE.encode(bytes)
+}
+
 /// Decodes standard base64, with or without padding.
 pub fn decode(text: impl AsRef<[u8]>) -> Result<Vec<u8>, base64::DecodeError> {
     STANDARD.decode(text)
