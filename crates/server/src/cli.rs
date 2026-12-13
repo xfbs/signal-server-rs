@@ -1,6 +1,7 @@
 //! Command-line interface.
 
 use crate::config::Config;
+use crate::db::Database;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
@@ -41,7 +42,10 @@ impl Cli {
         match self.command {
             Command::Serve => {
                 let config = Config::load(&self.config)?;
-                crate::http::serve(&config).await
+                let db = Database::open(&config.data_dir).await?;
+                let result = crate::http::serve(&config, db.clone()).await;
+                db.close().await;
+                result
             }
         }
     }
