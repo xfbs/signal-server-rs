@@ -95,6 +95,7 @@ async fn delete_account(
 ) -> ApiResult<StatusCode> {
     let avatars = state.db.profile_avatars(auth.aci).await?;
     state.db.delete_account(auth.aci).await?;
+    state.hub.disconnect_account(auth.aci);
     super::profiles::delete_avatars(&state, &avatars).await;
     tracing::info!(aci = %auth.aci, "account deleted");
     Ok(StatusCode::NO_CONTENT)

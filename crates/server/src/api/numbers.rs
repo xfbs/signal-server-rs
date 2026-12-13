@@ -194,6 +194,7 @@ async fn change_number(
     }
     super::profiles::delete_avatars(&state, &displaced_avatars).await;
     if let Some(displaced) = changed.displaced {
+        state.hub.disconnect_account(displaced);
         tracing::info!(aci = %displaced, "account displaced by number change");
     }
 

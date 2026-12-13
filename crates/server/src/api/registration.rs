@@ -176,6 +176,10 @@ async fn register(
         },
     };
     let (account, reregistration) = state.db.register(&registration, now_millis()).await?;
+    if reregistration {
+        // Devices of the previous owner may not use their open sockets.
+        state.hub.disconnect_account(account.aci);
+    }
     state.db.delete_verification_session(&session.id).await?;
     super::profiles::delete_avatars(&state, &existing_avatars).await;
     tracing::info!(aci = %account.aci, reregistration, "account registered");

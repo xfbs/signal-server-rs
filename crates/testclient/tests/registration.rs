@@ -1,6 +1,7 @@
 //! End-to-end tests of registration and account management.
 
-use testclient::{Client, TestServer};
+use std::time::Duration;
+use testclient::{Client, Push, TestServer};
 
 #[tokio::test]
 async fn register_and_query_account() -> anyhow::Result<()> {
@@ -26,6 +27,8 @@ async fn reregistration_replaces_credentials() -> anyhow::Result<()> {
     let first = client
         .register("+14155550100", server.verification_code())
         .await?;
+    let mut socket = client.connect(&first).await?;
+    assert_eq!(socket.next_push(200).await?, Push::QueueEmpty);
     let second = client
         .register("+14155550100", server.verification_code())
         .await?;
@@ -36,6 +39,10 @@ async fn reregistration_replaces_credentials() -> anyhow::Result<()> {
         "old password must stop working"
     );
     client.whoami(&second).await?;
+    assert!(
+        socket.is_closed(Duration::from_secs(5)).await,
+        "old device must lose its socket"
+    );
 
     server.stop().await
 }
@@ -55,7 +62,10 @@ async fn deleted_account_cannot_authenticate() -> anyhow::Result<()> {
     let account = client
         .register("+14155550100", server.verification_code())
         .await?;
+    let mut socket = client.connect(&account).await?;
+    assert_eq!(socket.next_push(200).await?, Push::QueueEmpty);
     client.delete_account(&account).await?;
     assert!(client.whoami(&account).await.is_err());
+    assert!(socket.is_closed(Duration::from_secs(5)).await);
     server.stop().await
 }

@@ -19,7 +19,8 @@ pub enum Event {
     NewMessages,
     /// Another connection for the same device replaced this one.
     Displaced,
-    /// The device was removed from its account.
+    /// The device was removed from its account, or its account was deleted
+    /// or registered again.
     Removed,
 }
 
@@ -85,6 +86,16 @@ impl DeliveryHub {
         }
     }
 
+    /// Tells the connections of all devices of an account that they were
+    /// removed.
+    pub fn disconnect_account(&self, aci: Uuid) {
+        for ((account, _), (_, sender)) in self.connections().iter() {
+            if *account == aci {
+                let _ = sender.send(Event::Removed);
+            }
+        }
+    }
+
     fn connections(
         &self,
     ) -> std::sync::MutexGuard<'_, HashMap<Key, (u64, mpsc::UnboundedSender<Event>)>> {
@@ -111,6 +122,19 @@ impl Drop for Presence {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disconnects_all_devices_of_account() {
+        let hub = DeliveryHub::default();
+        let aci = Uuid::new_v4();
+        let mut primary = hub.connect(aci, DEVICE);
+        let mut linked = hub.connect(aci, DeviceId::new(2).unwrap());
+        let mut other = hub.connect(Uuid::new_v4(), DEVICE);
+        hub.disconnect_account(aci);
+        assert_eq!(primary.events.try_recv(), Ok(Event::Removed));
+        assert_eq!(linked.events.try_recv(), Ok(Event::Removed));
+        assert!(other.events.try_recv().is_err());
+    }
 
     const DEVICE: DeviceId = DeviceId::PRIMARY;
 
