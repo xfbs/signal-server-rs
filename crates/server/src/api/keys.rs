@@ -11,6 +11,7 @@ use super::entities::{EcPreKey, EcSignedPreKey, KemSignedPreKey};
 use super::{ApiError, ApiResult, AppState};
 use crate::db::{Account, Device, KeyUpload, SignedKey};
 use crate::identifiers::{DeviceId, IdentityType, ServiceId};
+use crate::limits::Limit;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
@@ -277,6 +278,26 @@ async fn fetch(
             device
         }
     };
+
+    if let Some(auth) = auth {
+        // As in the reference server, the key names the requested device and
+        // its registration ID, so a re-registered device gets a fresh bucket.
+        let target = match (selected, devices.as_slice()) {
+            (Some(id), [device]) => {
+                let registration_id = match target_id.kind {
+                    IdentityType::Aci => device.settings.registration_id,
+                    IdentityType::Pni => device.settings.pni_registration_id,
+                };
+                format!("{id}.{registration_id}")
+            }
+            _ => "*.*".to_owned(),
+        };
+        let key = format!(
+            "{}.{}__{}.{target}",
+            auth.aci, auth.device_id, target_id.uuid
+        );
+        state.limit(Limit::PreKeys, key)?;
+    }
 
     let mut items = Vec::new();
     for device in devices {

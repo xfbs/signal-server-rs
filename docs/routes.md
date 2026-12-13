@@ -6,6 +6,9 @@ list is generated from the JAX-RS annotations in the Java controllers with
 
 Status is one of `todo`, `done` or `won't do`.
 
+Routes that the reference server rate limits use the same limits here, kept in
+memory and adjustable in the `[rate_limits]` section of the configuration.
+
 ## Server routes
 
 | Method | Path | Java handler | Status | Notes |
@@ -19,13 +22,13 @@ Status is one of `todo`, `done` or `won't do`.
 | PUT | `/v1/accounts/name` | `AccountController.setName` | todo |  |
 | PUT | `/v1/accounts/attributes` | `AccountController.setAccountAttributes` | done |  |
 | GET | `/v1/accounts/whoami` | `AccountController.whoAmI` | done |  |
-| DELETE | `/v1/accounts/username_hash` | `AccountController.deleteUsernameHash` | done | No rate limits. |
-| PUT | `/v1/accounts/username_hash/reserve` | `AccountController.reserveUsernameHash` | done | No rate limits. |
-| PUT | `/v1/accounts/username_hash/confirm` | `AccountController.confirmUsernameHash` | done | No rate limits. |
-| GET | `/v1/accounts/username_hash/{usernameHash}` | `AccountController.lookupUsernameHash` | done | No rate limits. |
-| PUT | `/v1/accounts/username_link` | `AccountController.updateUsernameLink` | done | No rate limits. |
-| DELETE | `/v1/accounts/username_link` | `AccountController.deleteUsernameLink` | done | No rate limits. |
-| GET | `/v1/accounts/username_link/{uuid}` | `AccountController.lookupUsernameLink` | done | No rate limits. |
+| DELETE | `/v1/accounts/username_hash` | `AccountController.deleteUsernameHash` | done |  |
+| PUT | `/v1/accounts/username_hash/reserve` | `AccountController.reserveUsernameHash` | done |  |
+| PUT | `/v1/accounts/username_hash/confirm` | `AccountController.confirmUsernameHash` | done |  |
+| GET | `/v1/accounts/username_hash/{usernameHash}` | `AccountController.lookupUsernameHash` | done |  |
+| PUT | `/v1/accounts/username_link` | `AccountController.updateUsernameLink` | done |  |
+| DELETE | `/v1/accounts/username_link` | `AccountController.deleteUsernameLink` | done |  |
+| GET | `/v1/accounts/username_link/{uuid}` | `AccountController.lookupUsernameLink` | done |  |
 | HEAD | `/v1/accounts/account/{identifier}` | `AccountController.accountExists` | done |  |
 | DELETE | `/v1/accounts/me` | `AccountController.deleteAccount` | done |  |
 | PUT | `/v2/accounts/number` | `AccountControllerV2.changeNumber` | done | Recovery passwords are not accepted and registration locks are not checked. |
@@ -47,7 +50,7 @@ Status is one of `todo`, `done` or `won't do`.
 | GET | `/v1/archives/media` | `ArchiveController.listMedia` | won't do | Backups are out of scope. |
 | POST | `/v1/archives/media/delete` | `ArchiveController.deleteMedia` | won't do | Backups are out of scope. |
 | DELETE | `/v1/archives` | `ArchiveController.deleteBackup` | won't do | Backups are out of scope. |
-| GET | `/v4/attachments/form/upload` | `AttachmentControllerV4.getAttachmentUploadForm` | done | Always hands out forms for CDN 3, served by this server under `/cdn3`. Not rate limited. |
+| GET | `/v4/attachments/form/upload` | `AttachmentControllerV4.getAttachmentUploadForm` | done | Always hands out forms for CDN 3, served by this server under `/cdn3`. |
 | POST | `/v1/call-link/create-auth` | `CallLinkController.getCreateAuth` | todo | Needs a calling backend. |
 | PUT | `/v1/call_quality_survey` | `CallQualitySurveyController.submitCallQualitySurvey` | won't do | Accept and discard, if clients need it. |
 | GET | `/v2/calling/relays` | `CallRoutingControllerV2.getCallingRelays` | todo | Needs a TURN server. |
@@ -61,7 +64,7 @@ Status is one of `todo`, `done` or `won't do`.
 | POST | `/v1/devicecheck/assert` | `DeviceCheckController.assertion` | won't do | Apple DeviceCheck is out of scope. |
 | GET | `/v1/devices` | `DeviceController.getDevices` | done |  |
 | DELETE | `/v1/devices/{device_id}` | `DeviceController.removeDevice` | done |  |
-| GET | `/v1/devices/provisioning/code` | `DeviceController.createDeviceToken` | done | Tokens are random and stored as hashes instead of being signed. Not rate limited. |
+| GET | `/v1/devices/provisioning/code` | `DeviceController.createDeviceToken` | done | Tokens are random and stored as hashes instead of being signed. |
 | PUT | `/v1/devices/link` | `DeviceController.linkDevice` | done | No capability currently prevents downgrades, so that check is left out. |
 | GET | `/v1/devices/wait_for_linked_device/{tokenIdentifier}` | `DeviceController.waitForLinkedDevice` | done |  |
 | PUT | `/v1/devices/capabilities` | `DeviceController.setCapabilities` | done |  |
@@ -96,7 +99,7 @@ Status is one of `todo`, `done` or `won't do`.
 | GET | `/v1/profile/{identifier}/{version}/{credentialRequest}` | `ProfileController.getProfile` | done |  |
 | GET | `/v1/profile/{identifier}` | `ProfileController.getUnversionedProfile` | done |  |
 | POST | `/v1/profile/identity_check/batch` | `ProfileController.runBatchIdentityCheck` | done | Not rate limited. |
-| PUT | `/v1/provisioning/{destination}` | `ProvisioningController.sendProvisioningMessage` | done | Not rate limited. |
+| PUT | `/v1/provisioning/{destination}` | `ProvisioningController.sendProvisioningMessage` | done | |
 | POST | `/v1/registration` | `RegistrationController.register` | done | Phone number and session only. Registration lock is not enforced yet. |
 | GET | `/v2/config` | `RemoteConfigController.getAll` | todo | Served from the config file. |
 | GET | `/v1/storage/auth` | `SecureStorageController.getAuth` | done | Credentials for the storage service routes, valid for a day. |

@@ -12,6 +12,7 @@ use super::auth::{
 use super::{ApiError, ApiResult, AppState, now_millis};
 use crate::db::{Account, Device, NewMessage};
 use crate::identifiers::{DeviceId, IdentityType, ServiceId};
+use crate::limits::Limit;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::put;
@@ -278,6 +279,17 @@ async fn send(
         (destination, Sender::Hidden, None, false)
     };
 
+    match sender {
+        Sender::Identified(auth) => {
+            state.limit(
+                Limit::Messages,
+                format!("{}__{}", auth.aci, destination.aci),
+            )?;
+        }
+        Sender::Hidden if query.story => state.limit(Limit::Stories, destination.aci)?,
+        Sender::Hidden => {}
+    }
+
     let devices = state.db.devices(destination.aci).await?;
     let registration_ids = request.registration_ids();
     if let Some(error) =
@@ -507,6 +519,24 @@ mod tests {
         let pni: Uuid = bob.pni.parse().unwrap();
         assert_eq!(envelope.destination_service_id()[0], 0x01);
         assert_eq!(&envelope.destination_service_id()[1..], pni.as_bytes());
+    }
+
+    #[tokio::test]
+    async fn identified_messages_are_rate_limited_per_recipient() {
+        let (mut server, alice, bob) = two_accounts().await;
+        server.limit_to(crate::limits::Limit::Messages, 1);
+        let carol = server.register_account("+14155550102").await;
+        let send_to = |aci: String| {
+            let server = &server;
+            let auth = alice.auth.clone();
+            async move { send(server, &aci, Some(&auth), None, body(vec![message(1, 1)])).await }
+        };
+        assert_eq!(send_to(bob.aci.clone()).await.0, StatusCode::OK);
+        assert_eq!(
+            send_to(bob.aci.clone()).await.0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(send_to(carol.aci.clone()).await.0, StatusCode::OK);
     }
 
     #[tokio::test]

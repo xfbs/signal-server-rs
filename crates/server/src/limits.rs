@@ -96,8 +96,6 @@ limits! {
     UsernameLinkLookup = "username_link_lookup", 100, Duration::from_secs(15);
     /// Checking whether accounts exist, by IP address.
     CheckAccountExistence = "check_account_existence", 1_000, Duration::from_secs(4);
-    /// Creating call links, by account.
-    CreateCallLink = "create_call_link", 100, minutes(15);
 }
 
 impl fmt::Display for Limit {

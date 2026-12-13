@@ -6,8 +6,9 @@
 //! by hash or link handle are for clients that are not signed in, so they refuse
 //! authenticated requests.
 
-use super::{ApiError, ApiResult, AppState, AuthenticatedDevice, now_millis};
+use super::{ApiError, ApiResult, AppState, AuthenticatedDevice, ClientIp, now_millis};
 use crate::db::{ConfirmError, ConfirmedUsername};
+use crate::limits::Limit;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, put};
@@ -117,6 +118,7 @@ async fn reserve(
     auth: AuthenticatedDevice,
     Json(request): Json<ReserveRequest>,
 ) -> ApiResult<Json<ReserveResponse>> {
+    state.limit(Limit::UsernameReserve, auth.aci)?;
     if !(1..=MAX_CANDIDATES).contains(&request.username_hashes.len()) {
         return Err(ApiError::unprocessable());
     }
@@ -150,6 +152,7 @@ async fn confirm(
     }
     usernames::Username::verify_proof(&request.zk_proof, hash)
         .map_err(|_| ApiError::unprocessable())?;
+    state.limit(Limit::UsernameSet, auth.aci)?;
     let confirmed = state
         .db
         .confirm_username_hash(
@@ -183,9 +186,11 @@ async fn clear_username(
 async fn lookup(
     State(state): State<AppState>,
     auth: Option<AuthenticatedDevice>,
+    ip: ClientIp,
     Path(hash): Path<String>,
 ) -> ApiResult<Json<AccountIdentifier>> {
     require_unauthenticated(auth)?;
+    state.limit(Limit::UsernameLookup, ip)?;
     let hash = crate::base64::decode_url(&hash).map_err(|_| ApiError::unprocessable())?;
     let hash = parse_hash(&hash)?;
     let aci = state
@@ -201,6 +206,7 @@ async fn set_link(
     auth: AuthenticatedDevice,
     Json(request): Json<EncryptedUsername>,
 ) -> ApiResult<Json<LinkHandle>> {
+    state.limit(Limit::UsernameLinkOperation, auth.aci)?;
     check_encrypted_username(&request.username_link_encrypted_value)?;
     let handle = state
         .db
@@ -220,6 +226,7 @@ async fn clear_link(
     State(state): State<AppState>,
     auth: AuthenticatedDevice,
 ) -> ApiResult<StatusCode> {
+    state.limit(Limit::UsernameLinkOperation, auth.aci)?;
     state.db.clear_username_link(auth.aci).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -227,9 +234,11 @@ async fn clear_link(
 async fn lookup_link(
     State(state): State<AppState>,
     auth: Option<AuthenticatedDevice>,
+    ip: ClientIp,
     Path(handle): Path<Uuid>,
 ) -> ApiResult<Json<EncryptedUsername>> {
     require_unauthenticated(auth)?;
+    state.limit(Limit::UsernameLinkLookup, ip)?;
     let value = state
         .db
         .encrypted_username(handle)

@@ -11,6 +11,7 @@ use super::{ApiError, ApiResult, AppState, now_millis};
 use crate::auth::{BasicCredentials, SaltedTokenHash};
 use crate::db::{Device, DeviceKeys, LinkError, MAX_DEVICES, NewDevice};
 use crate::identifiers::DeviceId;
+use crate::limits::Limit;
 use crate::linking::{self, LINKED_RETENTION_MS, TOKEN_LIFETIME_MS};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -166,6 +167,7 @@ async fn create_link_token(
     if !auth.device_id.is_primary() {
         return Err(ApiError::unauthorized());
     }
+    state.limit(Limit::AllocateDevice, auth.aci)?;
     if state.db.devices(auth.aci).await?.len() >= MAX_DEVICES {
         return Err(ApiError::status(StatusCode::LENGTH_REQUIRED));
     }
@@ -260,6 +262,7 @@ async fn link_device(
         .await?
         .filter(|token| token.created_at >= issued_after && token.linked.is_none())
         .ok_or_else(ApiError::forbidden)?;
+    state.limit(Limit::VerifyDevice, token.aci)?;
     let account = state
         .db
         .account(token.aci)
@@ -343,6 +346,7 @@ async fn wait_for_linked_device(
     {
         return Err(ApiError::bad_request());
     }
+    state.limit(Limit::WaitForLinkedDevice, auth.aci)?;
     let deadline = Instant::now() + Duration::from_secs(timeout);
 
     let (device, linked_at) = loop {

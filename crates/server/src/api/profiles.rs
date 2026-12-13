@@ -16,6 +16,7 @@ use super::{ApiError, ApiResult, AppState, now_millis};
 use crate::capabilities::profile_capabilities;
 use crate::db::{Account, Profile};
 use crate::identifiers::{IdentityType, ServiceId};
+use crate::limits::Limit;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -277,6 +278,9 @@ async fn authorized_target(
     access_key: Option<&str>,
     target: ServiceId,
 ) -> ApiResult<Account> {
+    if let Some(auth) = auth {
+        state.limit(Limit::Profile, auth.aci)?;
+    }
     let account = state.db.account_by_service_id(target).await?;
     match (auth, access_key, account) {
         (Some(_), _, Some(account)) => Ok(account),

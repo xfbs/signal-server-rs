@@ -3,9 +3,10 @@
 use super::auth::AuthenticatedDevice;
 use super::entities::{AccountAttributes, AccountIdentityResponse};
 use super::registration::SIGNAL_AGENT;
-use super::{ApiError, ApiResult, AppState, now_millis};
+use super::{ApiError, ApiResult, AppState, ClientIp, now_millis};
 use crate::capabilities::Capability;
 use crate::identifiers::ServiceId;
+use crate::limits::Limit;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, head, put};
@@ -26,11 +27,13 @@ pub fn router() -> Router<AppState> {
 async fn account_exists(
     State(state): State<AppState>,
     auth: Option<AuthenticatedDevice>,
+    ip: ClientIp,
     Path(identifier): Path<String>,
 ) -> ApiResult<StatusCode> {
     if auth.is_some() {
         return Err(ApiError::bad_request());
     }
+    state.limit(Limit::CheckAccountExistence, ip)?;
     let id: ServiceId = identifier.parse().map_err(|_| ApiError::unprocessable())?;
     match state.db.account_by_service_id(id).await? {
         Some(_) => Ok(StatusCode::OK),
@@ -251,6 +254,21 @@ mod tests {
             let uri = format!("/v1/accounts/account/{identifier}");
             let (status, _) = server.json(Method::HEAD, &uri, auth, None).await;
             assert_eq!(status, expected, "{identifier}");
+        }
+    }
+
+    #[tokio::test]
+    async fn account_existence_checks_are_rate_limited() {
+        let mut server = TestServer::new().await;
+        server.limit_to(crate::limits::Limit::CheckAccountExistence, 2);
+        let uri = format!("/v1/accounts/account/{}", uuid::Uuid::new_v4());
+        for expected in [
+            StatusCode::NOT_FOUND,
+            StatusCode::NOT_FOUND,
+            StatusCode::TOO_MANY_REQUESTS,
+        ] {
+            let (status, _) = server.json(Method::HEAD, &uri, None, None).await;
+            assert_eq!(status, expected);
         }
     }
 }

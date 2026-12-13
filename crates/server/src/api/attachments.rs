@@ -7,6 +7,7 @@
 use super::auth::AuthenticatedDevice;
 use super::tus::{ATTACHMENTS, CDN3_PATH};
 use super::{ApiError, ApiResult, AppState, now_millis};
+use crate::limits::Limit;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
@@ -59,9 +60,10 @@ fn generate_key() -> String {
 
 async fn upload_form(
     State(state): State<AppState>,
-    _auth: AuthenticatedDevice,
+    auth: AuthenticatedDevice,
     Query(query): Query<UploadFormQuery>,
 ) -> ApiResult<Json<UploadForm>> {
+    state.limit(Limit::Attachment, auth.aci)?;
     let length = query
         .upload_length
         .filter(|length| *length > 0)

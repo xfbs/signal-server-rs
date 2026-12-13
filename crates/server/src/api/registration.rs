@@ -9,6 +9,7 @@ use crate::auth::{BasicCredentials, SaltedTokenHash};
 use crate::capabilities::Capability;
 use crate::db::{DeviceKeys, Registration, VerificationSession};
 use crate::identifiers::PhoneNumber;
+use crate::limits::Limit;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::post;
@@ -116,6 +117,7 @@ async fn register(
         .username
         .parse()
         .map_err(|_| ApiError::bad_request())?;
+    state.limit(Limit::Registration, &number)?;
 
     // Registration recovery passwords are not stored, so they never match. Clients
     // fall back to verifying the number with a session.
@@ -383,5 +385,17 @@ mod tests {
         body["skipDeviceTransfer"] = json!(true);
         let (status, _) = register(&server, NUMBER, "pw", body).await;
         assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn registrations_are_rate_limited_per_number() {
+        let mut server = TestServer::new().await;
+        server.limit_to(crate::limits::Limit::Registration, 1);
+        let session = server.verified_session(NUMBER).await;
+        let (status, _) = register(&server, NUMBER, "one", registration_body(&session)).await;
+        assert_eq!(status, StatusCode::OK);
+        let session = server.verified_session(NUMBER).await;
+        let (status, _) = register(&server, NUMBER, "two", registration_body(&session)).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     }
 }

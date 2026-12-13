@@ -39,7 +39,7 @@ use crate::delivery::DeliveryHub;
 use crate::external::CredentialIssuer;
 use crate::files::{FileStore, WriteLocks};
 use crate::keys::ServerKeys;
-use crate::limits::RateLimiter;
+use crate::limits::{Limit, RateLimiter};
 use crate::linking::LinkNotifier;
 use crate::provisioning::ProvisioningHub;
 use crate::upload::UploadSigner;
@@ -82,6 +82,12 @@ pub struct AppState {
 pub const FILES_DIR: &str = "files";
 
 impl AppState {
+    /// Takes a permit for `key` from the bucket of `limit`, or fails with a
+    /// rate limit error.
+    pub fn limit(&self, limit: Limit, key: impl std::fmt::Display) -> ApiResult<()> {
+        Ok(self.limiter.check(limit, &key.to_string())?)
+    }
+
     /// Creates the state for serving `config` from `db`.
     pub fn new(config: Config, db: Database) -> anyhow::Result<Self> {
         Ok(Self {

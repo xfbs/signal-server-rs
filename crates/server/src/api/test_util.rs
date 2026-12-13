@@ -50,6 +50,17 @@ impl TestServer {
         Self { state, _dir: dir }
     }
 
+    /// Lowers `limit` to `capacity` permits that come back after an hour, so
+    /// tests can exceed it quickly.
+    pub fn limit_to(&mut self, limit: crate::limits::Limit, capacity: u32) {
+        let rate = crate::limits::RateLimit {
+            capacity,
+            regeneration: std::time::Duration::from_secs(60 * 60),
+        };
+        let overrides = [(limit.name().to_owned(), rate)].into();
+        self.state.limiter = crate::limits::RateLimiter::new(&overrides);
+    }
+
     /// Sends a request and returns the status and raw body.
     pub async fn send(&self, request: Request<Body>) -> (StatusCode, Vec<u8>) {
         let response = router(self.state.clone()).oneshot(request).await.unwrap();

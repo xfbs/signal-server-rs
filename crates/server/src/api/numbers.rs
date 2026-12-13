@@ -20,6 +20,7 @@ use super::{ApiError, ApiResult, AppState, AuthenticatedDevice};
 use crate::capabilities::Capability;
 use crate::db::{MismatchedDeviceIds, NumberChange, PniDeviceKeys};
 use crate::identifiers::{DeviceId, IdentityType, PhoneNumber, ServiceId};
+use crate::limits::Limit;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::put;
@@ -142,6 +143,7 @@ async fn change_number(
     let session = if account.number == number {
         None
     } else {
+        state.limit(Limit::Registration, &number)?;
         let session_id = request.session_id.as_deref().filter(|id| !id.is_empty());
         match (session_id, &request.recovery_password) {
             (Some(session_id), None) => Some(verified_session(&state, session_id, &number).await?),

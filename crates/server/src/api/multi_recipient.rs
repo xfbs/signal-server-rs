@@ -16,6 +16,7 @@ use super::messages::{
 use super::{ApiError, ApiResult, AppState, now_millis};
 use crate::db::{Account, NewMessage};
 use crate::identifiers::{DeviceId, ServiceId};
+use crate::limits::Limit;
 use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -147,6 +148,11 @@ async fn send(
         }
     }
 
+    if query.story {
+        for delivery in &deliveries {
+            state.limit(Limit::Stories, delivery.account.aci)?;
+        }
+    }
     check_devices(&state, &deliveries).await?;
     store_and_notify(&state, &message, &deliveries, &query).await?;
 
