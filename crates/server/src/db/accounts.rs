@@ -227,6 +227,7 @@ impl Database {
                 for statement in [
                     "DELETE FROM devices WHERE aci = ?",
                     "DELETE FROM profiles WHERE aci = ?",
+                    "DELETE FROM link_tokens WHERE aci = ?",
                 ] {
                     sqlx::query(statement)
                         .bind(aci.hyphenated())
@@ -513,7 +514,7 @@ pub(super) async fn select_signed_key(
     }))
 }
 
-async fn insert_device(
+pub(super) async fn insert_device(
     conn: &mut SqliteConnection,
     aci: Uuid,
     device_id: DeviceId,
@@ -565,7 +566,7 @@ pub(super) async fn upsert_signed_key(
     Ok(())
 }
 
-async fn insert_device_keys(
+pub(super) async fn insert_device_keys(
     conn: &mut SqliteConnection,
     aci: Uuid,
     device_id: DeviceId,

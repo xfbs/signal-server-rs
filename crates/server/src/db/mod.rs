@@ -5,6 +5,7 @@
 //! latest version when the database is opened.
 
 mod accounts;
+mod devices;
 mod keys;
 mod messages;
 mod profiles;
@@ -14,6 +15,7 @@ pub use accounts::{
     Account, AccountSettings, Device, DeviceKeys, DeviceSettings, Registration, SignedKey,
     start_of_day,
 };
+pub use devices::{LinkError, LinkToken, MAX_DEVICES, NewDevice};
 pub use keys::{DevicePreKeys, EcPreKey, KeyUpload};
 pub use messages::{NewMessage, StoredMessage};
 pub use profiles::Profile;
