@@ -1,0 +1,9 @@
+//! Self-hostable Signal-compatible server.
+//!
+//! This crate wires together configuration, storage and the HTTP API into a single
+//! process. The binary in `main.rs` is a thin wrapper around it, so that tests can
+//! start a server in-process.
+
+pub mod cli;
+pub mod config;
+pub mod http;
