@@ -36,6 +36,8 @@ pub struct Account {
     pub pni_identity_key: Vec<u8>,
     /// Client-controlled settings.
     pub settings: AccountSettings,
+    /// Profile version that the account last set, hex encoded.
+    pub current_profile_version: Option<String>,
     /// Creation time, in milliseconds since the epoch.
     pub created_at: i64,
 }
@@ -144,6 +146,7 @@ impl FromRow<'_, SqliteRow> for Account {
                 discoverable_by_phone_number: row.try_get("discoverable_by_phone_number")?,
                 registration_lock: row.try_get("registration_lock")?,
             },
+            current_profile_version: row.try_get("current_profile_version")?,
             created_at: row.try_get("created_at")?,
         })
     }
@@ -219,15 +222,22 @@ impl Database {
         let settings = &registration.settings;
         let aci = match existing {
             Some(aci) => {
-                sqlx::query("DELETE FROM devices WHERE aci = ?")
-                    .bind(aci.hyphenated())
-                    .execute(&mut *tx)
-                    .await?;
+                // The new owner of the number starts without the old devices
+                // and profiles.
+                for statement in [
+                    "DELETE FROM devices WHERE aci = ?",
+                    "DELETE FROM profiles WHERE aci = ?",
+                ] {
+                    sqlx::query(statement)
+                        .bind(aci.hyphenated())
+                        .execute(&mut *tx)
+                        .await?;
+                }
                 sqlx::query(
                     "UPDATE accounts SET
                         aci_identity_key = ?, pni_identity_key = ?, unidentified_access_key = ?,
                         unrestricted_unidentified_access = ?, discoverable_by_phone_number = ?,
-                        registration_lock = ?
+                        registration_lock = ?, current_profile_version = NULL
                      WHERE aci = ?",
                 )
                 .bind(&registration.aci_identity_key)
