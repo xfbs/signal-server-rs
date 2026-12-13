@@ -7,6 +7,8 @@
 
 use std::io::ErrorKind;
 use std::path::PathBuf;
+use std::time::SystemTime;
+use tokio::fs::{File, OpenOptions};
 
 /// Longest accepted object name segment.
 const MAX_SEGMENT_LENGTH: usize = 64;
@@ -63,6 +65,85 @@ impl FileStore {
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// Returns the size of the file stored under `name`.
+    pub async fn size(&self, name: &str) -> anyhow::Result<Option<u64>> {
+        match tokio::fs::metadata(self.path(name)?).await {
+            Ok(metadata) => Ok(Some(metadata.len())),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Opens the file stored under `name` for reading.
+    pub async fn open(&self, name: &str) -> anyhow::Result<Option<File>> {
+        match File::open(self.path(name)?).await {
+            Ok(file) => Ok(Some(file)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Opens the file stored under `name` for appending, creating it if
+    /// needed.
+    pub async fn open_append(&self, name: &str) -> anyhow::Result<File> {
+        let path = self.path(name)?;
+        if let Some(parent) = path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        Ok(OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .await?)
+    }
+
+    /// Shortens the file stored under `name` to `length` bytes.
+    pub async fn truncate(&self, name: &str, length: u64) -> anyhow::Result<()> {
+        let file = OpenOptions::new()
+            .write(true)
+            .open(self.path(name)?)
+            .await?;
+        file.set_len(length).await?;
+        Ok(())
+    }
+
+    /// Moves the file stored under `from` to `to`, replacing any file there.
+    pub async fn rename(&self, from: &str, to: &str) -> anyhow::Result<()> {
+        let target = self.path(to)?;
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::rename(self.path(from)?, target).await?;
+        Ok(())
+    }
+
+    /// Deletes the files in directory `dir` that were last modified before
+    /// `cutoff`, and returns their names.
+    pub async fn delete_older_than(
+        &self,
+        dir: &str,
+        cutoff: SystemTime,
+    ) -> anyhow::Result<Vec<String>> {
+        let mut entries = match tokio::fs::read_dir(self.path(dir)?).await {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        let mut deleted = Vec::new();
+        while let Some(entry) = entries.next_entry().await? {
+            let Some(file_name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let name = format!("{dir}/{file_name}");
+            let metadata = entry.metadata().await?;
+            if is_valid_name(&name) && metadata.is_file() && metadata.modified()? < cutoff {
+                self.delete(&name).await?;
+                deleted.push(name);
+            }
+        }
+        Ok(deleted)
     }
 
     /// Deletes the file stored under `name`, if there is one.
@@ -122,5 +203,57 @@ mod tests {
         store.delete("profiles/a").await.unwrap();
         assert_eq!(store.get("profiles/a").await.unwrap(), None);
         assert!(store.put("../a", b"x").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn append_truncate_and_rename() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let dir = tempfile::tempdir().unwrap();
+        let store = FileStore::new(dir.path());
+        assert_eq!(store.size("uploads/a").await.unwrap(), None);
+        for chunk in [b"abc", b"def"] {
+            let mut file = store.open_append("uploads/a").await.unwrap();
+            file.write_all(chunk).await.unwrap();
+            file.flush().await.unwrap();
+        }
+        assert_eq!(store.size("uploads/a").await.unwrap(), Some(6));
+        store.truncate("uploads/a", 4).await.unwrap();
+        store.rename("uploads/a", "attachments/a").await.unwrap();
+        assert_eq!(store.size("uploads/a").await.unwrap(), None);
+        let mut contents = String::new();
+        let mut file = store.open("attachments/a").await.unwrap().unwrap();
+        file.read_to_string(&mut contents).await.unwrap();
+        assert_eq!(contents, "abcd");
+        assert!(store.open("attachments/b").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn delete_older_than() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FileStore::new(dir.path());
+        assert!(
+            store
+                .delete_older_than("attachments", SystemTime::now())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        store.put("attachments/a", b"x").await.unwrap();
+        store.put("profiles/b", b"x").await.unwrap();
+        let past = SystemTime::now() - std::time::Duration::from_secs(60);
+        assert!(
+            store
+                .delete_older_than("attachments", past)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let future = SystemTime::now() + std::time::Duration::from_secs(60);
+        let deleted = store
+            .delete_older_than("attachments", future)
+            .await
+            .unwrap();
+        assert_eq!(deleted, vec!["attachments/a".to_owned()]);
+        assert!(store.get("profiles/b").await.unwrap().is_some());
     }
 }

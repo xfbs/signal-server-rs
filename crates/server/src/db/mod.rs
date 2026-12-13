@@ -9,6 +9,7 @@ mod devices;
 mod keys;
 mod messages;
 mod profiles;
+mod uploads;
 mod verification;
 
 pub use accounts::{
@@ -19,6 +20,7 @@ pub use devices::{LinkError, LinkToken, MAX_DEVICES, NewDevice};
 pub use keys::{DevicePreKeys, EcPreKey, KeyUpload};
 pub use messages::{NewMessage, StoredMessage};
 pub use profiles::Profile;
+pub use uploads::Upload;
 pub use verification::VerificationSession;
 
 use sqlx::Transaction;

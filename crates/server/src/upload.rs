@@ -76,9 +76,30 @@ impl UploadSigner {
     /// Creates a signed policy for writing `key` with at most `max_size`
     /// bytes, starting at `now`, a Unix time in seconds.
     pub fn sign(&self, key: &str, max_size: usize, now: i64) -> SignedPolicy {
+        self.sign_until(key, max_size, now + FORM_LIFETIME)
+    }
+
+    /// Creates a bearer token that allows writing `key` with at most
+    /// `max_size` bytes until `expiration`, a Unix time in seconds.
+    ///
+    /// The token holds the encoded policy and its signature, separated by a
+    /// dot.
+    pub fn sign_token(&self, key: &str, max_size: usize, expiration: i64) -> String {
+        let signed = self.sign_until(key, max_size, expiration);
+        format!("{}.{}", signed.policy, signed.signature)
+    }
+
+    /// Checks a token from [`Self::sign_token`] and returns its policy if it
+    /// has not expired at `now`.
+    pub fn verify_token(&self, token: &str, now: i64) -> Option<Policy> {
+        let (policy, signature) = token.split_once('.')?;
+        self.verify(policy, signature, now)
+    }
+
+    fn sign_until(&self, key: &str, max_size: usize, expiration: i64) -> SignedPolicy {
         let policy = Policy {
             key: key.to_owned(),
-            expiration: now + FORM_LIFETIME,
+            expiration,
             max_size,
         };
         let policy = crate::base64::encode(serde_json::to_vec(&policy).expect("serializable"));
@@ -123,6 +144,19 @@ mod tests {
                 max_size: 100
             }
         );
+    }
+
+    #[test]
+    fn tokens() {
+        let signer = UploadSigner::generate();
+        let token = signer.sign_token("attachments/a", 5, NOW + 10);
+        let policy = signer.verify_token(&token, NOW).unwrap();
+        assert_eq!(policy.key, "attachments/a");
+        assert_eq!(policy.max_size, 5);
+        assert_eq!(signer.verify_token(&token, NOW + 11), None);
+        assert_eq!(signer.verify_token("nodot", NOW), None);
+        let (policy, _) = token.split_once('.').unwrap();
+        assert_eq!(signer.verify_token(&format!("{policy}.00"), NOW), None);
     }
 
     #[test]
