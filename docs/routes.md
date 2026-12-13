@@ -47,7 +47,7 @@ Status is one of `todo`, `done` or `won't do`.
 | GET | `/v1/archives/media` | `ArchiveController.listMedia` | won't do | Backups are out of scope. |
 | POST | `/v1/archives/media/delete` | `ArchiveController.deleteMedia` | won't do | Backups are out of scope. |
 | DELETE | `/v1/archives` | `ArchiveController.deleteBackup` | won't do | Backups are out of scope. |
-| GET | `/v4/attachments/form/upload` | `AttachmentControllerV4.getAttachmentUploadForm` | todo |  |
+| GET | `/v4/attachments/form/upload` | `AttachmentControllerV4.getAttachmentUploadForm` | done | Always hands out forms for CDN 3, served by this server under `/cdn3`. Not rate limited. |
 | POST | `/v1/call-link/create-auth` | `CallLinkController.getCreateAuth` | todo | Needs a calling backend. |
 | PUT | `/v1/call_quality_survey` | `CallQualitySurveyController.submitCallQualitySurvey` | won't do | Accept and discard, if clients need it. |
 | GET | `/v2/calling/relays` | `CallRoutingControllerV2.getCallingRelays` | todo | Needs a TURN server. |

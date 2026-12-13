@@ -4,6 +4,7 @@
 //! talk to this server. Each submodule covers one area of the API.
 
 mod accounts;
+mod attachments;
 mod auth;
 mod cdn;
 mod certificates;
@@ -100,6 +101,7 @@ pub fn router(state: AppState) -> Router {
         .merge(devices::router())
         .merge(provisioning::router())
         .merge(tus::router())
+        .merge(attachments::router())
         .with_state(state)
 }
 
