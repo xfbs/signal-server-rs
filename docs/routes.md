@@ -26,7 +26,7 @@ Status is one of `todo`, `done` or `won't do`.
 | PUT | `/v1/accounts/username_link` | `AccountController.updateUsernameLink` | done | No rate limits. |
 | DELETE | `/v1/accounts/username_link` | `AccountController.deleteUsernameLink` | done | No rate limits. |
 | GET | `/v1/accounts/username_link/{uuid}` | `AccountController.lookupUsernameLink` | done | No rate limits. |
-| HEAD | `/v1/accounts/account/{identifier}` | `AccountController.accountExists` | todo |  |
+| HEAD | `/v1/accounts/account/{identifier}` | `AccountController.accountExists` | done |  |
 | DELETE | `/v1/accounts/me` | `AccountController.deleteAccount` | done |  |
 | PUT | `/v2/accounts/number` | `AccountControllerV2.changeNumber` | done | Recovery passwords are not accepted and registration locks are not checked. |
 | PUT | `/v2/accounts/phone_number_discoverability` | `AccountControllerV2.setPhoneNumberDiscoverability` | done |  |

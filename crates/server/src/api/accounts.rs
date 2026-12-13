@@ -5,9 +5,10 @@ use super::entities::{AccountAttributes, AccountIdentityResponse};
 use super::registration::SIGNAL_AGENT;
 use super::{ApiError, ApiResult, AppState, now_millis};
 use crate::capabilities::Capability;
-use axum::extract::State;
+use crate::identifiers::ServiceId;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::{delete, get, put};
+use axum::routing::{delete, get, head, put};
 use axum::{Json, Router};
 
 /// Routes for account management.
@@ -18,6 +19,23 @@ pub fn router() -> Router<AppState> {
         .route("/v1/accounts/attributes", put(set_attributes))
         .route("/v1/accounts/attributes/", put(set_attributes))
         .route("/v1/accounts/me", delete(delete_account))
+        .route("/v1/accounts/account/{identifier}", head(account_exists))
+}
+
+/// Tells signed out clients whether an ACI or PNI belongs to an account.
+async fn account_exists(
+    State(state): State<AppState>,
+    auth: Option<AuthenticatedDevice>,
+    Path(identifier): Path<String>,
+) -> ApiResult<StatusCode> {
+    if auth.is_some() {
+        return Err(ApiError::bad_request());
+    }
+    let id: ServiceId = identifier.parse().map_err(|_| ApiError::unprocessable())?;
+    match state.db.account_by_service_id(id).await? {
+        Some(_) => Ok(StatusCode::OK),
+        None => Err(ApiError::not_found()),
+    }
 }
 
 async fn whoami(
@@ -206,5 +224,33 @@ mod tests {
             .json(Method::GET, "/v1/accounts/whoami", Some(&auth), None)
             .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn account_exists() {
+        let server = TestServer::new().await;
+        let account = server.register("+14155550100", "pw").await;
+        let aci = account["uuid"].as_str().unwrap();
+        let pni = account["pni"].as_str().unwrap();
+        let auth = basic_auth(aci, "pw");
+        let unknown = uuid::Uuid::new_v4();
+        let cases = [
+            (aci.to_owned(), None, StatusCode::OK),
+            (format!("ACI:{aci}"), None, StatusCode::OK),
+            (format!("PNI:{pni}"), None, StatusCode::OK),
+            (format!("PNI:{aci}"), None, StatusCode::NOT_FOUND),
+            (unknown.to_string(), None, StatusCode::NOT_FOUND),
+            (
+                "nonsense".to_owned(),
+                None,
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+            (aci.to_owned(), Some(auth.as_str()), StatusCode::BAD_REQUEST),
+        ];
+        for (identifier, auth, expected) in cases {
+            let uri = format!("/v1/accounts/account/{identifier}");
+            let (status, _) = server.json(Method::HEAD, &uri, auth, None).await;
+            assert_eq!(status, expected, "{identifier}");
+        }
     }
 }
