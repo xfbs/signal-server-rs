@@ -196,7 +196,8 @@ pub struct AccountAttributes {
     pub recovery_password: Option<Vec<u8>>,
 }
 
-fn valid_registration_id(id: u32) -> bool {
+/// Returns whether a registration ID is in the range clients generate.
+pub(super) fn valid_registration_id(id: u32) -> bool {
     (1..=MAX_REGISTRATION_ID).contains(&id)
 }
 

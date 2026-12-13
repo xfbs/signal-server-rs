@@ -15,6 +15,7 @@ mod groups;
 mod keys;
 mod messages;
 mod multi_recipient;
+mod numbers;
 mod profiles;
 mod protobuf;
 mod provisioning;
@@ -116,6 +117,7 @@ pub fn router(state: AppState) -> Router {
         .merge(groups::router())
         .merge(storage::router())
         .merge(usernames::router())
+        .merge(numbers::router())
         .with_state(state)
 }
 

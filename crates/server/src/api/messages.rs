@@ -41,51 +41,71 @@ struct SendQuery {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct IncomingMessageList {
-    messages: Vec<IncomingMessage>,
+pub(super) struct IncomingMessageList {
+    pub messages: Vec<IncomingMessage>,
     #[serde(default)]
-    online: bool,
-    urgent: Option<bool>,
+    pub online: bool,
+    pub urgent: Option<bool>,
     #[serde(default)]
-    timestamp: u64,
+    pub timestamp: u64,
 }
 
+/// One copy of a message, encrypted for one device.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct IncomingMessage {
+pub(super) struct IncomingMessage {
     #[serde(rename = "type")]
-    kind: i32,
-    destination_device_id: u8,
-    destination_registration_id: u32,
+    pub kind: i32,
+    pub destination_device_id: u8,
+    pub destination_registration_id: u32,
     #[serde(with = "crate::base64::bytes")]
-    content: Vec<u8>,
+    pub content: Vec<u8>,
 }
 
 impl IncomingMessageList {
     /// Checks the request the way the reference server's validators do.
     fn validate(&self) -> ApiResult<()> {
-        let mut device_ids = BTreeSet::new();
-        let valid = !self.messages.is_empty()
-            && self.timestamp <= MAX_TIMESTAMP
-            && self.messages.iter().all(|message| {
-                let kind_valid = envelope::Type::try_from(message.kind)
-                    .is_ok_and(|kind| kind != envelope::Type::ServerDeliveryReceipt);
-                kind_valid
-                    && !message.content.is_empty()
-                    && device_ids.insert(message.destination_device_id)
-            });
-        if !valid {
+        if self.messages.is_empty() || self.timestamp > MAX_TIMESTAMP {
             return Err(ApiError::unprocessable());
         }
-        if self
-            .messages
-            .iter()
-            .any(|message| message.content.len() > MAX_MESSAGE_SIZE)
-        {
-            return Err(ApiError::status(StatusCode::PAYLOAD_TOO_LARGE));
-        }
-        Ok(())
+        validate_messages(&self.messages)
     }
+
+    /// The registration ID each message was encrypted for, by device.
+    pub fn registration_ids(&self) -> BTreeMap<u8, u32> {
+        self.messages
+            .iter()
+            .map(|message| {
+                (
+                    message.destination_device_id,
+                    message.destination_registration_id,
+                )
+            })
+            .collect()
+    }
+}
+
+/// Checks the copies of a message: each has a valid type and content, and
+/// goes to a different device.
+pub(super) fn validate_messages(messages: &[IncomingMessage]) -> ApiResult<()> {
+    let mut device_ids = BTreeSet::new();
+    let valid = messages.iter().all(|message| {
+        let kind_valid = envelope::Type::try_from(message.kind)
+            .is_ok_and(|kind| kind != envelope::Type::ServerDeliveryReceipt);
+        kind_valid
+            && !message.content.is_empty()
+            && device_ids.insert(message.destination_device_id)
+    });
+    if !valid {
+        return Err(ApiError::unprocessable());
+    }
+    if messages
+        .iter()
+        .any(|message| message.content.len() > MAX_MESSAGE_SIZE)
+    {
+        return Err(ApiError::status(StatusCode::PAYLOAD_TOO_LARGE));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Serialize)]
@@ -159,7 +179,7 @@ impl MismatchedDevices {
         }
     }
 
-    fn into_error(self) -> Option<ApiError> {
+    pub fn into_error(self) -> Option<ApiError> {
         if !self.stale.is_empty() {
             Some(ApiError::with_body(
                 StatusCode::GONE,
@@ -196,7 +216,7 @@ pub fn service_id_bytes(id: ServiceId) -> Vec<u8> {
 
 /// Who is sending a message, as far as the envelope tells the recipient.
 #[derive(Debug, Clone, Copy)]
-enum Sender {
+pub(super) enum Sender {
     /// The sender is identified by its ACI and device.
     Identified(AuthenticatedDevice),
     /// Sealed sender or story: the server does not record the sender.
@@ -259,16 +279,7 @@ async fn send(
     };
 
     let devices = state.db.devices(destination.aci).await?;
-    let registration_ids = request
-        .messages
-        .iter()
-        .map(|message| {
-            (
-                message.destination_device_id,
-                message.destination_registration_id,
-            )
-        })
-        .collect();
+    let registration_ids = request.registration_ids();
     if let Some(error) =
         MismatchedDevices::find(&devices, destination_id.kind, &registration_ids, excluded)
             .into_error()
@@ -283,6 +294,7 @@ async fn send(
         sender,
         query.story,
         &request,
+        None,
     )
     .await?;
     Ok(Json(SendMessageResponse { needs_sync }))
@@ -290,13 +302,17 @@ async fn send(
 
 /// Builds one envelope per destination device, stores them and wakes up the
 /// destination's connected devices.
-async fn store_and_notify(
+///
+/// `updated_pni` tells the account's own devices about a new PNI after a
+/// number change.
+pub(super) async fn store_and_notify(
     state: &AppState,
     destination: &Account,
     destination_id: ServiceId,
     sender: Sender,
     story: bool,
     request: &IncomingMessageList,
+    updated_pni: Option<Uuid>,
 ) -> anyhow::Result<()> {
     let now = now_millis();
     let client_timestamp = if request.timestamp == 0 {
@@ -333,6 +349,7 @@ async fn store_and_notify(
             source_service_id,
             destination_service_id: Some(service_id_bytes(destination_id)),
             server_guid: Some(guid.as_bytes().to_vec()),
+            updated_pni: updated_pni.map(|pni| pni.as_bytes().to_vec()),
             ..Default::default()
         };
         messages.push(NewMessage {

@@ -28,8 +28,8 @@ Status is one of `todo`, `done` or `won't do`.
 | GET | `/v1/accounts/username_link/{uuid}` | `AccountController.lookupUsernameLink` | done | No rate limits. |
 | HEAD | `/v1/accounts/account/{identifier}` | `AccountController.accountExists` | todo |  |
 | DELETE | `/v1/accounts/me` | `AccountController.deleteAccount` | done |  |
-| PUT | `/v2/accounts/number` | `AccountControllerV2.changeNumber` | todo | Change number is a follow-up. |
-| PUT | `/v2/accounts/phone_number_discoverability` | `AccountControllerV2.setPhoneNumberDiscoverability` | todo | Change number is a follow-up. |
+| PUT | `/v2/accounts/number` | `AccountControllerV2.changeNumber` | done | Recovery passwords are not accepted and registration locks are not checked. |
+| PUT | `/v2/accounts/phone_number_discoverability` | `AccountControllerV2.setPhoneNumberDiscoverability` | done |  |
 | GET | `/v2/accounts/data_report` | `AccountControllerV2.getAccountDataReport` | todo |  |
 | PUT | `/v1/archives/backupid` | `ArchiveController.setBackupId` | won't do | Backups are out of scope. |
 | GET | `/v1/archives/backupid/limits` | `ArchiveController.checkLimits` | won't do | Backups are out of scope. |

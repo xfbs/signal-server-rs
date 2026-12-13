@@ -7,7 +7,7 @@ use super::verification::load_session;
 use super::{ApiError, ApiResult, AppState, now_millis};
 use crate::auth::{BasicCredentials, SaltedTokenHash};
 use crate::capabilities::Capability;
-use crate::db::{DeviceKeys, Registration};
+use crate::db::{DeviceKeys, Registration, VerificationSession};
 use crate::identifiers::PhoneNumber;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
@@ -126,19 +126,7 @@ async fn register(
             ApiError::unprocessable()
         });
     };
-    let session =
-        load_session(&state, session_id)
-            .await
-            .map_err(|error| match error.status_code() {
-                StatusCode::NOT_FOUND => ApiError::unauthorized(),
-                _ => ApiError::bad_request(),
-            })?;
-    if session.number != number {
-        return Err(ApiError::bad_request());
-    }
-    if !session.verified {
-        return Err(ApiError::unauthorized());
-    }
+    let session = verified_session(&state, session_id, &number).await?;
 
     let (existing_devices, existing_avatars) = match state.db.account_by_number(&number).await? {
         Some(account) => (
@@ -197,6 +185,31 @@ async fn register(
         identity: AccountIdentityResponse::new(&account, storage_capable),
         reregistration,
     }))
+}
+
+/// Loads a session that proves ownership of `number`.
+///
+/// An unknown or unverified session is unauthorized, and a session for
+/// another number is a bad request.
+pub(super) async fn verified_session(
+    state: &AppState,
+    session_id: &str,
+    number: &PhoneNumber,
+) -> ApiResult<VerificationSession> {
+    let session =
+        load_session(state, session_id)
+            .await
+            .map_err(|error| match error.status_code() {
+                StatusCode::NOT_FOUND => ApiError::unauthorized(),
+                _ => ApiError::bad_request(),
+            })?;
+    if session.number != *number {
+        return Err(ApiError::bad_request());
+    }
+    if !session.verified {
+        return Err(ApiError::unauthorized());
+    }
+    Ok(session)
 }
 
 #[cfg(test)]
