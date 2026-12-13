@@ -12,6 +12,7 @@ pub mod cli;
 pub mod config;
 pub mod db;
 pub mod delivery;
+pub mod external;
 pub mod files;
 pub mod group_send;
 pub mod groups;

@@ -18,6 +18,7 @@ mod multi_recipient;
 mod profiles;
 mod provisioning;
 mod registration;
+mod storage;
 #[cfg(test)]
 mod test_util;
 mod tus;
@@ -30,6 +31,7 @@ pub use error::{ApiError, ApiResult};
 use crate::config::Config;
 use crate::db::Database;
 use crate::delivery::DeliveryHub;
+use crate::external::CredentialIssuer;
 use crate::files::{FileStore, WriteLocks};
 use crate::keys::ServerKeys;
 use crate::linking::LinkNotifier;
@@ -63,6 +65,8 @@ pub struct AppState {
     pub provisioning: ProvisioningHub,
     /// Uploads that a request is writing to.
     pub upload_locks: WriteLocks,
+    /// Issues credentials for the storage service routes.
+    pub storage_credentials: CredentialIssuer,
 }
 
 /// Name of the directory below the data directory that holds uploaded files.
@@ -74,6 +78,10 @@ impl AppState {
         Ok(Self {
             db,
             upload_signer: UploadSigner::derive(&config.secrets.zkgroup),
+            storage_credentials: CredentialIssuer::derive(
+                &config.secrets.zkgroup,
+                storage::CREDENTIAL_INFO,
+            ),
             keys: Arc::new(config.secrets.parse()?),
             files: FileStore::new(config.data_dir.join(FILES_DIR)),
             config: Arc::new(config),
@@ -104,6 +112,7 @@ pub fn router(state: AppState) -> Router {
         .merge(tus::router())
         .merge(attachments::router())
         .merge(groups::router())
+        .merge(storage::router())
         .with_state(state)
 }
 

@@ -99,7 +99,7 @@ Status is one of `todo`, `done` or `won't do`.
 | PUT | `/v1/provisioning/{destination}` | `ProvisioningController.sendProvisioningMessage` | done | Not rate limited. |
 | POST | `/v1/registration` | `RegistrationController.register` | done | Phone number and session only. Registration lock is not enforced yet. |
 | GET | `/v2/config` | `RemoteConfigController.getAll` | todo | Served from the config file. |
-| GET | `/v1/storage/auth` | `SecureStorageController.getAuth` | todo | Credentials for the storage service. |
+| GET | `/v1/storage/auth` | `SecureStorageController.getAuth` | done | Credentials for the storage service routes, valid for a day. |
 | GET | `/v2/{name}/auth` | `SecureValueRecovery2Controller.getAuth` | won't do | SVR2 needs an enclave. |
 | POST | `/v2/{name}/auth/check` | `SecureValueRecovery2Controller.authCheck` | won't do | SVR2 needs an enclave. |
 | GET | `/v1/sticker/pack/form/{count}` | `StickerController.getStickersForm` | todo | Sticker pack upload. |
