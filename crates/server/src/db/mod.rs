@@ -6,6 +6,7 @@
 
 mod accounts;
 mod devices;
+mod groups;
 mod keys;
 mod messages;
 mod profiles;
@@ -17,6 +18,7 @@ pub use accounts::{
     start_of_day,
 };
 pub use devices::{LinkError, LinkToken, MAX_DEVICES, NewDevice};
+pub use groups::GroupChangeRecord;
 pub use keys::{DevicePreKeys, EcPreKey, KeyUpload};
 pub use messages::{NewMessage, StoredMessage};
 pub use profiles::Profile;
