@@ -18,6 +18,7 @@ pub mod group_send;
 pub mod groups;
 pub mod identifiers;
 pub mod keys;
+pub mod limits;
 pub mod linking;
 pub mod provisioning;
 pub mod upload;

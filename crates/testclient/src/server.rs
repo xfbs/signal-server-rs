@@ -35,6 +35,7 @@ impl TestServer {
             verification: VerificationMode::Fixed {
                 code: verification_code.clone(),
             },
+            rate_limits: Default::default(),
             secrets: Secrets::generate(&mut rand::rng())?,
         };
         let keys = config.secrets.parse()?;

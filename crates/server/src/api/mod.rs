@@ -37,6 +37,7 @@ use crate::delivery::DeliveryHub;
 use crate::external::CredentialIssuer;
 use crate::files::{FileStore, WriteLocks};
 use crate::keys::ServerKeys;
+use crate::limits::RateLimiter;
 use crate::linking::LinkNotifier;
 use crate::provisioning::ProvisioningHub;
 use crate::upload::UploadSigner;
@@ -70,6 +71,8 @@ pub struct AppState {
     pub upload_locks: WriteLocks,
     /// Issues credentials for the storage service routes.
     pub storage_credentials: CredentialIssuer,
+    /// Rate limits shared by all requests.
+    pub limiter: RateLimiter,
 }
 
 /// Name of the directory below the data directory that holds uploaded files.
@@ -86,6 +89,7 @@ impl AppState {
                 storage::CREDENTIAL_INFO,
             ),
             keys: Arc::new(config.secrets.parse()?),
+            limiter: RateLimiter::new(&config.rate_limits),
             files: FileStore::new(config.data_dir.join(FILES_DIR)),
             config: Arc::new(config),
             hub: DeliveryHub::default(),
@@ -166,12 +170,13 @@ pub async fn serve_on(
 /// How often expired files are deleted.
 const CLEANUP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
-/// Deletes expired attachments and abandoned uploads, once at startup and
-/// then every [`CLEANUP_INTERVAL`].
+/// Deletes expired attachments and abandoned uploads, and forgets unused rate
+/// limit buckets, once at startup and then every [`CLEANUP_INTERVAL`].
 async fn clean_up_periodically(state: AppState) {
     let mut interval = tokio::time::interval(CLEANUP_INTERVAL);
     loop {
         interval.tick().await;
+        state.limiter.prune();
         if let Err(error) = tus::collect_garbage(&state, now_millis()).await {
             tracing::error!(error = format!("{error:#}"), "cleanup failed");
         }

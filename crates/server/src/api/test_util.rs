@@ -42,6 +42,7 @@ impl TestServer {
             listen: crate::config::default_listen(),
             data_dir: dir.path().to_owned(),
             verification,
+            rate_limits: Default::default(),
             secrets: Secrets::generate(&mut StdRng::seed_from_u64(0)).unwrap(),
         };
         let state = AppState::new(config, db).unwrap();
