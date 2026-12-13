@@ -62,16 +62,26 @@ async fn health(State(state): State<AppState>) -> (StatusCode, &'static str) {
     }
 }
 
-/// Binds to the configured address and serves requests until shutdown.
+/// Binds to the configured address and serves requests until Ctrl-C.
 pub async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
     let listener = TcpListener::bind(config.listen).await?;
+    serve_on(listener, config, db, shutdown_signal()).await
+}
+
+/// Serves requests on `listener` until `shutdown` resolves.
+pub async fn serve_on(
+    listener: TcpListener,
+    config: Config,
+    db: Database,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
     tracing::info!(address = %listener.local_addr()?, "listening");
     let state = AppState {
         db,
         config: Arc::new(config),
     };
     axum::serve(listener, router(state))
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(shutdown)
         .await?;
     Ok(())
 }

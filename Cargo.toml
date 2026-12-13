@@ -8,6 +8,11 @@ edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
 
+[workspace.dependencies]
+# Pinned to the libsignal version used by the reference server.
+libsignal-protocol = { git = "https://github.com/signalapp/libsignal", tag = "v0.109.0" }
+zkgroup = { git = "https://github.com/signalapp/libsignal", tag = "v0.109.0" }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
