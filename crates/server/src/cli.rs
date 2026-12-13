@@ -66,7 +66,6 @@ impl Cli {
         match self.command {
             Command::Serve => {
                 let config = Config::load(&self.config)?;
-                config.secrets.parse()?;
                 let db = Database::open(&config.data_dir).await?;
                 let result = crate::api::serve(config, db.clone()).await;
                 db.close().await;

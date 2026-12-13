@@ -39,6 +39,7 @@ pub struct Secrets {
 }
 
 /// Parsed and validated server secrets.
+#[derive(Clone)]
 pub struct ServerKeys {
     /// zkgroup server secret parameters.
     pub zkgroup: ServerSecretParams,
@@ -111,6 +112,12 @@ impl Secrets {
             server_certificate,
             server_certificate_key,
         })
+    }
+}
+
+impl std::fmt::Debug for ServerKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServerKeys").finish_non_exhaustive()
     }
 }
 

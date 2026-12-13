@@ -39,6 +39,7 @@ impl TestServer {
         };
         let state = AppState {
             db,
+            keys: Arc::new(config.secrets.parse().unwrap()),
             config: Arc::new(config),
             hub: crate::delivery::DeliveryHub::default(),
         };

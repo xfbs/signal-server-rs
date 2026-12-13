@@ -5,6 +5,7 @@
 
 mod accounts;
 mod auth;
+mod certificates;
 mod entities;
 mod error;
 mod keys;
@@ -21,6 +22,7 @@ pub use error::{ApiError, ApiResult};
 use crate::config::Config;
 use crate::db::Database;
 use crate::delivery::DeliveryHub;
+use crate::keys::ServerKeys;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Router, routing::get};
@@ -37,6 +39,8 @@ pub struct AppState {
     pub config: Arc<Config>,
     /// Connected devices waiting for messages.
     pub hub: DeliveryHub,
+    /// Parsed server secrets.
+    pub keys: Arc<ServerKeys>,
 }
 
 /// Builds the router with all HTTP routes.
@@ -49,6 +53,7 @@ pub fn router(state: AppState) -> Router {
         .merge(keys::router())
         .merge(messages::router())
         .merge(websocket::router())
+        .merge(certificates::router())
         .with_state(state)
 }
 
@@ -87,6 +92,7 @@ pub async fn serve_on(
     tracing::info!(address = %listener.local_addr()?, "listening");
     let state = AppState {
         db,
+        keys: Arc::new(config.secrets.parse()?),
         config: Arc::new(config),
         hub: DeliveryHub::default(),
     };
