@@ -1,10 +1,22 @@
-//! HTTP server and routes.
+//! HTTP API.
+//!
+//! Routes follow the reference server's REST API, so that unmodified clients can
+//! talk to this server. Each submodule covers one area of the API.
+
+mod error;
+#[cfg(test)]
+mod test_util;
+mod verification;
+
+pub use error::{ApiError, ApiResult};
 
 use crate::config::Config;
 use crate::db::Database;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Router, routing::get};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 
 /// Shared state available to all request handlers.
@@ -12,13 +24,24 @@ use tokio::net::TcpListener;
 pub struct AppState {
     /// Server database.
     pub db: Database,
+    /// Server configuration.
+    pub config: Arc<Config>,
 }
 
 /// Builds the router with all HTTP routes.
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
+        .merge(verification::router())
         .with_state(state)
+}
+
+/// Returns the current time in milliseconds since the Unix epoch.
+pub fn now_millis() -> i64 {
+    let elapsed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
 }
 
 /// Health check, which fails if the database does not answer.
@@ -33,10 +56,14 @@ async fn health(State(state): State<AppState>) -> (StatusCode, &'static str) {
 }
 
 /// Binds to the configured address and serves requests until shutdown.
-pub async fn serve(config: &Config, db: Database) -> anyhow::Result<()> {
+pub async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
     let listener = TcpListener::bind(config.listen).await?;
     tracing::info!(address = %listener.local_addr()?, "listening");
-    axum::serve(listener, router(AppState { db }))
+    let state = AppState {
+        db,
+        config: Arc::new(config),
+    };
+    axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
@@ -53,43 +80,34 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
+    use super::test_util::TestServer;
     use super::*;
-    use axum::body::Body;
-    use axum::http::Request;
-    use axum::response::Response;
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
-
-    async fn get(db: &Database, uri: &str) -> Response {
-        router(AppState { db: db.clone() })
-            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
-            .await
-            .unwrap()
-    }
 
     #[tokio::test]
     async fn health_returns_ok() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path()).await.unwrap();
-        let response = get(&db, "/health").await;
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = response.into_body().collect().await.unwrap().to_bytes();
-        assert_eq!(&body[..], b"ok");
+        let server = TestServer::new().await;
+        let (status, body) = server.get_text("/health").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "ok");
     }
 
     #[tokio::test]
     async fn health_fails_when_database_is_closed() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path()).await.unwrap();
-        db.close().await;
-        let response = get(&db, "/health").await;
-        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let server = TestServer::new().await;
+        server.state.db.close().await;
+        let (status, _) = server.get_text("/health").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]
     async fn unknown_route_is_not_found() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path()).await.unwrap();
-        assert_eq!(get(&db, "/nope").await.status(), StatusCode::NOT_FOUND);
+        let server = TestServer::new().await;
+        let (status, _) = server.get_text("/nope").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn now_is_after_2020() {
+        assert!(now_millis() > 1_577_836_800_000);
     }
 }

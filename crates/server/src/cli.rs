@@ -1,8 +1,10 @@
 //! Command-line interface.
 
+use crate::api::now_millis;
 use crate::config::{Config, default_listen};
 use crate::db::Database;
 use crate::keys::Secrets;
+use crate::verification::VerificationMode;
 use clap::{Parser, Subcommand};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -44,6 +46,11 @@ pub enum Command {
 
     /// Print the public values that clients must be configured with.
     PublicValues,
+
+    /// List verification codes waiting to be passed on to users.
+    ///
+    /// Only used with the `admin` verification mode.
+    VerificationCodes,
 }
 
 impl Cli {
@@ -61,7 +68,7 @@ impl Cli {
                 let config = Config::load(&self.config)?;
                 config.secrets.parse()?;
                 let db = Database::open(&config.data_dir).await?;
-                let result = crate::http::serve(&config, db.clone()).await;
+                let result = crate::api::serve(config, db.clone()).await;
                 db.close().await;
                 result
             }
@@ -69,11 +76,22 @@ impl Cli {
                 let config = Config {
                     listen,
                     data_dir,
+                    verification: VerificationMode::default(),
                     secrets: Secrets::generate(&mut rand::rng())?,
                 };
                 config.write_new(&self.config)?;
                 println!("wrote {}", self.config.display());
                 println!("{}", config.secrets.parse()?.public_values());
+                Ok(())
+            }
+            Command::VerificationCodes => {
+                let config = Config::load(&self.config)?;
+                let db = Database::open(&config.data_dir).await?;
+                let sessions = db.pending_verification_codes(now_millis()).await?;
+                db.close().await;
+                for session in sessions {
+                    println!("{}\t{}", session.number, session.code.unwrap_or_default());
+                }
                 Ok(())
             }
             Command::PublicValues => {

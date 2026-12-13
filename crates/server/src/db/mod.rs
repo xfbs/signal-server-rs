@@ -4,6 +4,10 @@
 //! mode, so readers do not block the writer, and the schema is migrated to the
 //! latest version when the database is opened.
 
+mod verification;
+
+pub use verification::VerificationSession;
+
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqliteSynchronous};
 use std::path::Path;
 use std::time::Duration;

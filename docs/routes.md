@@ -116,11 +116,11 @@ Status is one of `todo`, `done` or `won't do`.
 | GET | `/v1/subscription/{subscriberId}` | `SubscriptionController.getSubscriptionInformation` | won't do | Subscriptions are out of scope. |
 | POST | `/v1/subscription/{subscriberId}/receipt_credentials` | `SubscriptionController.createSubscriptionReceiptCredential` | won't do | Subscriptions are out of scope. |
 | POST | `/v1/subscription/{subscriberId}/default_payment_method_for_ideal/{setupIntentId}` | `SubscriptionController.setDefaultPaymentMethodForIdeal` | won't do | Subscriptions are out of scope. |
-| POST | `/v1/verification/session` | `VerificationController.createSession` | todo |  |
-| PATCH | `/v1/verification/session/{sessionId}` | `VerificationController.updateSession` | todo |  |
-| GET | `/v1/verification/session/{sessionId}` | `VerificationController.getSession` | todo |  |
-| POST | `/v1/verification/session/{sessionId}/code` | `VerificationController.requestVerificationCode` | todo |  |
-| PUT | `/v1/verification/session/{sessionId}/code` | `VerificationController.verifyCode` | todo |  |
+| POST | `/v1/verification/session` | `VerificationController.createSession` | done |  |
+| PATCH | `/v1/verification/session/{sessionId}` | `VerificationController.updateSession` | done |  |
+| GET | `/v1/verification/session/{sessionId}` | `VerificationController.getSession` | done |  |
+| POST | `/v1/verification/session/{sessionId}/code` | `VerificationController.requestVerificationCode` | done |  |
+| PUT | `/v1/verification/session/{sessionId}/code` | `VerificationController.verifyCode` | done |  |
 
 ## WebSocket endpoints
 
