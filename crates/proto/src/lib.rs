@@ -24,6 +24,9 @@ pub mod signal {
 
 pub use prost::Message;
 
+mod unknown;
+pub use unknown::has_unknown_fields;
+
 #[cfg(test)]
 mod tests {
     use super::*;
