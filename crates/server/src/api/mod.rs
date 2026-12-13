@@ -38,7 +38,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Router, routing::get};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 
 /// Shared state available to all request handlers.
@@ -139,10 +139,27 @@ pub async fn serve_on(
 ) -> anyhow::Result<()> {
     tracing::info!(address = %listener.local_addr()?, "listening");
     let state = AppState::new(config, db)?;
-    axum::serve(listener, router(state))
+    let cleanup = tokio::spawn(clean_up_periodically(state.clone()));
+    let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown)
-        .await?;
-    Ok(())
+        .await;
+    cleanup.abort();
+    Ok(result?)
+}
+
+/// How often expired files are deleted.
+const CLEANUP_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+/// Deletes expired attachments and abandoned uploads, once at startup and
+/// then every [`CLEANUP_INTERVAL`].
+async fn clean_up_periodically(state: AppState) {
+    let mut interval = tokio::time::interval(CLEANUP_INTERVAL);
+    loop {
+        interval.tick().await;
+        if let Err(error) = tus::collect_garbage(&state, now_millis()).await {
+            tracing::error!(error = format!("{error:#}"), "cleanup failed");
+        }
+    }
 }
 
 /// Resolves when the process receives Ctrl-C.

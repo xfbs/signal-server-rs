@@ -7,6 +7,7 @@
 //! object and limits its size. Finished attachments are served to anyone, as
 //! clients encrypt them.
 
+use super::attachments::UPLOAD_TOKEN_LIFETIME;
 use super::{ApiError, ApiResult, AppState, now_millis};
 use crate::files::is_valid_name;
 use crate::upload::Policy;
@@ -17,6 +18,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{head, post};
 use futures_util::StreamExt;
+use std::time::{Duration, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 /// Path prefix of the routes, which clients use as their CDN 3 URL.
@@ -387,6 +389,33 @@ async fn finish(state: &AppState, name: &str, upload_name: &str) -> anyhow::Resu
     Ok(())
 }
 
+/// How long finished attachments are kept, in milliseconds.
+pub const ATTACHMENT_RETENTION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+/// Deletes attachments older than [`ATTACHMENT_RETENTION_MS`] and uploads
+/// that started too long ago to be completed with their token. `now` is in
+/// milliseconds since the epoch.
+pub async fn collect_garbage(state: &AppState, now: i64) -> anyhow::Result<()> {
+    let upload_cutoff = now - (UPLOAD_TOKEN_LIFETIME + 60) * 1000;
+    for name in state.db.uploads_started_before(upload_cutoff).await? {
+        let Some(key) = name.strip_prefix(&format!("{ATTACHMENTS}/")) else {
+            continue;
+        };
+        if let Some((_, upload_name)) = names(key) {
+            state.files.delete(&upload_name).await?;
+        }
+        state.db.delete_upload(&name).await?;
+        tracing::debug!(name, "abandoned upload deleted");
+    }
+
+    let cutoff = UNIX_EPOCH + Duration::from_millis(u64::try_from(now - ATTACHMENT_RETENTION_MS)?);
+    let deleted = state.files.delete_older_than(ATTACHMENTS, cutoff).await?;
+    if !deleted.is_empty() {
+        tracing::info!(count = deleted.len(), "expired attachments deleted");
+    }
+    Ok(())
+}
+
 /// Serves a finished attachment, or the part of it that a `Range` header asks
 /// for.
 async fn download(
@@ -736,6 +765,45 @@ mod tests {
             .send(Request::get(&path).body(Body::empty()).unwrap())
             .await;
         assert_eq!((status, body), (StatusCode::OK, b"abc".to_vec()));
+    }
+
+    #[tokio::test]
+    async fn garbage_collection() {
+        let server = TestServer::new().await;
+        let token = token(&server, KEY, 100);
+        create_upload(&server, &token, "10", b"part").await;
+        let other = "zyxwvutsrqponmlkjihg";
+        server
+            .state
+            .files
+            .put(&format!("{ATTACHMENTS}/{other}"), b"done")
+            .await
+            .unwrap();
+
+        let now = now_millis();
+        collect_garbage(&server.state, now).await.unwrap();
+        assert_eq!(head_offset(&server, &token).await.0, StatusCode::OK);
+
+        let later = now + (UPLOAD_TOKEN_LIFETIME + 120) * 1000;
+        collect_garbage(&server.state, later).await.unwrap();
+        let upload_name = format!("{UPLOADS}/{KEY}");
+        assert_eq!(server.state.files.size(&upload_name).await.unwrap(), None);
+        assert_eq!(
+            server
+                .state
+                .db
+                .upload(&format!("{ATTACHMENTS}/{KEY}"))
+                .await
+                .unwrap(),
+            None
+        );
+        let finished = format!("{ATTACHMENTS}/{other}");
+        assert!(server.state.files.size(&finished).await.unwrap().is_some());
+
+        collect_garbage(&server.state, now + ATTACHMENT_RETENTION_MS + 1000)
+            .await
+            .unwrap();
+        assert_eq!(server.state.files.size(&finished).await.unwrap(), None);
     }
 
     #[tokio::test]
