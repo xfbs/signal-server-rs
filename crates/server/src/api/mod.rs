@@ -8,6 +8,7 @@ mod auth;
 mod entities;
 mod error;
 mod keys;
+mod messages;
 mod registration;
 #[cfg(test)]
 mod test_util;
@@ -18,6 +19,7 @@ pub use error::{ApiError, ApiResult};
 
 use crate::config::Config;
 use crate::db::Database;
+use crate::delivery::DeliveryHub;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Router, routing::get};
@@ -32,6 +34,8 @@ pub struct AppState {
     pub db: Database,
     /// Server configuration.
     pub config: Arc<Config>,
+    /// Connected devices waiting for messages.
+    pub hub: DeliveryHub,
 }
 
 /// Builds the router with all HTTP routes.
@@ -42,6 +46,7 @@ pub fn router(state: AppState) -> Router {
         .merge(registration::router())
         .merge(accounts::router())
         .merge(keys::router())
+        .merge(messages::router())
         .with_state(state)
 }
 
@@ -81,6 +86,7 @@ pub async fn serve_on(
     let state = AppState {
         db,
         config: Arc::new(config),
+        hub: DeliveryHub::default(),
     };
     axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown)

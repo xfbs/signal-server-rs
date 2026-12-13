@@ -3,7 +3,7 @@
 //! Devices upload pre-keys here, and other clients fetch them to start an
 //! encrypted session with a device.
 
-use super::auth::AuthenticatedDevice;
+use super::auth::{AuthenticatedDevice, unidentified_access_allowed};
 use super::entities::{EcPreKey, EcSignedPreKey, KemSignedPreKey};
 use super::{ApiError, ApiResult, AppState};
 use crate::db::{Account, Device, KeyUpload, SignedKey};
@@ -17,11 +17,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-/// Header with the target account's unidentified access key.
-pub const UNIDENTIFIED_ACCESS_KEY: &str = "unidentified-access-key";
-
-/// Header with a group send endorsement token.
-pub const GROUP_SEND_TOKEN: &str = "group-send-token";
+pub use super::auth::{GROUP_SEND_TOKEN, UNIDENTIFIED_ACCESS_KEY};
 
 /// Maximum number of one-time keys of each type in one upload.
 const MAX_UPLOAD_KEYS: usize = 100;
@@ -222,25 +218,6 @@ struct PreKeyResponse {
     #[serde(with = "crate::base64::bytes")]
     identity_key: Vec<u8>,
     devices: Vec<PreKeyResponseItem>,
-}
-
-/// Checks an unidentified access key against the target account, as the
-/// reference server does for requests without account credentials.
-fn unidentified_access_allowed(target: &Account, kind: IdentityType, key: &str) -> bool {
-    if kind == IdentityType::Pni {
-        return false;
-    }
-    if target.settings.unrestricted_unidentified_access {
-        return true;
-    }
-    let Ok(key) = crate::base64::decode(key) else {
-        return false;
-    };
-    target
-        .settings
-        .unidentified_access_key
-        .as_ref()
-        .is_some_and(|expected| bool::from(expected.as_slice().ct_eq(&key)))
 }
 
 async fn fetch(

@@ -10,6 +10,7 @@ pub mod base64;
 pub mod cli;
 pub mod config;
 pub mod db;
+pub mod delivery;
 pub mod identifiers;
 pub mod keys;
 pub mod verification;

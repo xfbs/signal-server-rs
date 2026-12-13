@@ -2,11 +2,41 @@
 
 use super::{ApiError, AppState, now_millis};
 use crate::auth::BasicCredentials;
-use crate::identifiers::DeviceId;
+use crate::db::Account;
+use crate::identifiers::{DeviceId, IdentityType};
 use axum::extract::{FromRequestParts, OptionalFromRequestParts};
 use axum::http::header;
 use axum::http::request::Parts;
+use subtle::ConstantTimeEq;
 use uuid::Uuid;
+
+/// Header with the target account's unidentified access key.
+pub const UNIDENTIFIED_ACCESS_KEY: &str = "unidentified-access-key";
+
+/// Header with a group send endorsement token.
+pub const GROUP_SEND_TOKEN: &str = "group-send-token";
+
+/// Checks an unidentified access key against the target account, as the
+/// reference server does for requests without account credentials.
+///
+/// PNIs never accept unidentified access. Accounts with unrestricted
+/// unidentified access accept any key.
+pub fn unidentified_access_allowed(target: &Account, kind: IdentityType, key: &str) -> bool {
+    if kind == IdentityType::Pni {
+        return false;
+    }
+    if target.settings.unrestricted_unidentified_access {
+        return true;
+    }
+    let Ok(key) = crate::base64::decode(key) else {
+        return false;
+    };
+    target
+        .settings
+        .unidentified_access_key
+        .as_ref()
+        .is_some_and(|expected| bool::from(expected.as_slice().ct_eq(&key)))
+}
 
 /// A device that authenticated the request with its password.
 ///

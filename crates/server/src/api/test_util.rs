@@ -40,6 +40,7 @@ impl TestServer {
         let state = AppState {
             db,
             config: Arc::new(config),
+            hub: crate::delivery::DeliveryHub::default(),
         };
         Self { state, _dir: dir }
     }

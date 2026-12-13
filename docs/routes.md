@@ -82,7 +82,7 @@ Status is one of `todo`, `done` or `won't do`.
 | POST | `/v1/key-transparency/monitor` | `KeyTransparencyController.monitor` | won't do | Key transparency is out of scope. |
 | GET | `/v1/key-transparency/distinguished` | `KeyTransparencyController.getDistinguishedKey` | won't do | Key transparency is out of scope. |
 | POST | `/v1/login-purchase/receipt_credentials` | `LoginPurchaseController.createLoginReceiptCredential` | won't do | Login purchases are out of scope. |
-| PUT | `/v1/messages/{destination}` | `MessageController.sendMessage` | todo |  |
+| PUT | `/v1/messages/{destination}` | `MessageController.sendMessage` | done | Group send endorsement tokens are not supported yet. |
 | PUT | `/v1/messages/multi_recipient` | `MessageController.sendMultiRecipientMessage` | todo |  |
 | POST | `/v1/messages/report/{source}/{messageGuid}` | `MessageController.reportSpamMessage` | todo | Accept and discard. |
 | POST | `/v1/subscription/boost/create` | `OneTimeDonationController.createBoostPaymentIntent` | won't do | Donations are out of scope. |
