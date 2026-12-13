@@ -1,0 +1,150 @@
+# Routes
+
+HTTP routes of the reference Java server, and their status in this server. The
+list is generated from the JAX-RS annotations in the Java controllers with
+`scripts/java-routes.py`, and statuses are maintained by hand.
+
+Status is one of `todo`, `done` or `won't do`.
+
+## Server routes
+
+| Method | Path | Java handler | Status | Notes |
+|---|---|---|---|---|
+| PUT | `/v1/accounts/gcm` | `AccountController.setGcmRegistrationId` | todo | Needs push support. |
+| DELETE | `/v1/accounts/gcm` | `AccountController.deleteGcmRegistrationId` | todo | Needs push support. |
+| PUT | `/v1/accounts/apn` | `AccountController.setApnRegistrationId` | todo | Needs push support. |
+| DELETE | `/v1/accounts/apn` | `AccountController.deleteApnRegistrationId` | todo | Needs push support. |
+| PUT | `/v1/accounts/registration_lock` | `AccountController.setRegistrationLock` | todo |  |
+| DELETE | `/v1/accounts/registration_lock` | `AccountController.removeRegistrationLock` | todo |  |
+| PUT | `/v1/accounts/name` | `AccountController.setName` | todo |  |
+| PUT | `/v1/accounts/attributes` | `AccountController.setAccountAttributes` | todo |  |
+| GET | `/v1/accounts/whoami` | `AccountController.whoAmI` | todo |  |
+| DELETE | `/v1/accounts/username_hash` | `AccountController.deleteUsernameHash` | todo | Usernames are a follow-up. |
+| PUT | `/v1/accounts/username_hash/reserve` | `AccountController.reserveUsernameHash` | todo | Usernames are a follow-up. |
+| PUT | `/v1/accounts/username_hash/confirm` | `AccountController.confirmUsernameHash` | todo | Usernames are a follow-up. |
+| GET | `/v1/accounts/username_hash/{usernameHash}` | `AccountController.lookupUsernameHash` | todo | Usernames are a follow-up. |
+| PUT | `/v1/accounts/username_link` | `AccountController.updateUsernameLink` | todo | Usernames are a follow-up. |
+| DELETE | `/v1/accounts/username_link` | `AccountController.deleteUsernameLink` | todo | Usernames are a follow-up. |
+| GET | `/v1/accounts/username_link/{uuid}` | `AccountController.lookupUsernameLink` | todo | Usernames are a follow-up. |
+| HEAD | `/v1/accounts/account/{identifier}` | `AccountController.accountExists` | todo |  |
+| DELETE | `/v1/accounts/me` | `AccountController.deleteAccount` | todo |  |
+| PUT | `/v2/accounts/number` | `AccountControllerV2.changeNumber` | todo | Change number is a follow-up. |
+| PUT | `/v2/accounts/phone_number_discoverability` | `AccountControllerV2.setPhoneNumberDiscoverability` | todo | Change number is a follow-up. |
+| GET | `/v2/accounts/data_report` | `AccountControllerV2.getAccountDataReport` | todo |  |
+| PUT | `/v1/archives/backupid` | `ArchiveController.setBackupId` | won't do | Backups are out of scope. |
+| GET | `/v1/archives/backupid/limits` | `ArchiveController.checkLimits` | won't do | Backups are out of scope. |
+| POST | `/v1/archives/redeem-receipt` | `ArchiveController.redeemReceipt` | won't do | Backups are out of scope. |
+| GET | `/v1/archives/auth` | `ArchiveController.getBackupZKCredentials` | won't do | Backups are out of scope. |
+| GET | `/v1/archives/auth/read` | `ArchiveController.readAuth` | won't do | Backups are out of scope. |
+| GET | `/v1/archives/auth/svrb` | `ArchiveController.svrbAuth` | won't do | Backups are out of scope. |
+| GET | `/v1/archives` | `ArchiveController.backupInfo` | won't do | Backups are out of scope. |
+| PUT | `/v1/archives/keys` | `ArchiveController.setPublicKey` | won't do | Backups are out of scope. |
+| GET | `/v1/archives/upload/form` | `ArchiveController.backup` | won't do | Backups are out of scope. |
+| GET | `/v1/archives/media/upload/form` | `ArchiveController.uploadTemporaryAttachment` | won't do | Backups are out of scope. |
+| PUT | `/v1/archives/media` | `ArchiveController.copyMedia` | won't do | Backups are out of scope. |
+| PUT | `/v1/archives/media/batch` | `ArchiveController.copyMedia` | won't do | Backups are out of scope. |
+| POST | `/v1/archives` | `ArchiveController.refresh` | won't do | Backups are out of scope. |
+| GET | `/v1/archives/media` | `ArchiveController.listMedia` | won't do | Backups are out of scope. |
+| POST | `/v1/archives/media/delete` | `ArchiveController.deleteMedia` | won't do | Backups are out of scope. |
+| DELETE | `/v1/archives` | `ArchiveController.deleteBackup` | won't do | Backups are out of scope. |
+| GET | `/v4/attachments/form/upload` | `AttachmentControllerV4.getAttachmentUploadForm` | todo |  |
+| POST | `/v1/call-link/create-auth` | `CallLinkController.getCreateAuth` | todo | Needs a calling backend. |
+| PUT | `/v1/call_quality_survey` | `CallQualitySurveyController.submitCallQualitySurvey` | won't do | Accept and discard, if clients need it. |
+| GET | `/v2/calling/relays` | `CallRoutingControllerV2.getCallingRelays` | todo | Needs a TURN server. |
+| GET | `/v1/certificate/delivery` | `CertificateController.getDeliveryCertificate` | todo |  |
+| GET | `/v1/certificate/auth/group` | `CertificateController.getGroupAuthenticationCredentials` | todo |  |
+| PUT | `/v1/challenge` | `ChallengeController.handleChallengeResponse` | won't do | No captcha or push challenges. |
+| POST | `/v1/challenge/push` | `ChallengeController.requestPushChallenge` | won't do | No captcha or push challenges. |
+| GET | `/v1/devicecheck/attest` | `DeviceCheckController.attestChallenge` | won't do | Apple DeviceCheck is out of scope. |
+| PUT | `/v1/devicecheck/attest` | `DeviceCheckController.attest` | won't do | Apple DeviceCheck is out of scope. |
+| GET | `/v1/devicecheck/assert` | `DeviceCheckController.assertChallenge` | won't do | Apple DeviceCheck is out of scope. |
+| POST | `/v1/devicecheck/assert` | `DeviceCheckController.assertion` | won't do | Apple DeviceCheck is out of scope. |
+| GET | `/v1/devices` | `DeviceController.getDevices` | todo |  |
+| DELETE | `/v1/devices/{device_id}` | `DeviceController.removeDevice` | todo |  |
+| GET | `/v1/devices/provisioning/code` | `DeviceController.createDeviceToken` | todo |  |
+| PUT | `/v1/devices/link` | `DeviceController.linkDevice` | todo |  |
+| GET | `/v1/devices/wait_for_linked_device/{tokenIdentifier}` | `DeviceController.waitForLinkedDevice` | todo |  |
+| PUT | `/v1/devices/capabilities` | `DeviceController.setCapabilities` | todo |  |
+| PUT | `/v1/devices/restore_account/{token}` | `DeviceController.recordRestoreAccountRequest` | todo | Device transfer. |
+| GET | `/v1/devices/restore_account/{token}` | `DeviceController.waitForDeviceTransferRequest` | todo | Device transfer. |
+| PUT | `/v1/devices/transfer_archive` | `DeviceController.recordTransferArchiveUploaded` | todo |  |
+| GET | `/v1/devices/transfer_archive` | `DeviceController.waitForTransferArchive` | todo |  |
+| GET | `/v2/directory/auth` | `DirectoryV2Controller.getAuthToken` | won't do | CDSI needs an enclave. A simpler replacement is planned. |
+| POST | `/v1/donation/redeem-receipt` | `DonationController.redeemReceipt` | won't do | Donations are out of scope. |
+| POST | `/v1/donation/permit` | `DonationController.createPermits` | won't do | Donations are out of scope. |
+| GET | `/v1/keepalive` | `KeepAliveController.getKeepAlive` | todo |  |
+| GET | `/v1/keepalive/provisioning` | `KeepAliveController.getProvisioningKeepAlive` | todo |  |
+| GET | `/v2/keys` | `KeysController.getStatus` | todo |  |
+| PUT | `/v2/keys` | `KeysController.setKeys` | todo |  |
+| POST | `/v2/keys/check` | `KeysController.checkKeys` | todo |  |
+| GET | `/v2/keys/{identifier}/{device_id}` | `KeysController.getDeviceKeys` | todo |  |
+| POST | `/v1/key-transparency/search` | `KeyTransparencyController.search` | won't do | Key transparency is out of scope. |
+| POST | `/v1/key-transparency/monitor` | `KeyTransparencyController.monitor` | won't do | Key transparency is out of scope. |
+| GET | `/v1/key-transparency/distinguished` | `KeyTransparencyController.getDistinguishedKey` | won't do | Key transparency is out of scope. |
+| POST | `/v1/login-purchase/receipt_credentials` | `LoginPurchaseController.createLoginReceiptCredential` | won't do | Login purchases are out of scope. |
+| PUT | `/v1/messages/{destination}` | `MessageController.sendMessage` | todo |  |
+| PUT | `/v1/messages/multi_recipient` | `MessageController.sendMultiRecipientMessage` | todo |  |
+| POST | `/v1/messages/report/{source}/{messageGuid}` | `MessageController.reportSpamMessage` | todo | Accept and discard. |
+| POST | `/v1/subscription/boost/create` | `OneTimeDonationController.createBoostPaymentIntent` | won't do | Donations are out of scope. |
+| POST | `/v1/subscription/boost/paypal/create` | `OneTimeDonationController.createPayPalBoost` | won't do | Donations are out of scope. |
+| POST | `/v1/subscription/boost/paypal/confirm` | `OneTimeDonationController.confirmPayPalBoost` | won't do | Donations are out of scope. |
+| POST | `/v1/subscription/boost/receipt_credentials` | `OneTimeDonationController.createBoostReceiptCredential` | won't do | Donations are out of scope. |
+| GET | `/v1/payments/auth` | `PaymentsController.getAuth` | won't do | Payments are out of scope. |
+| GET | `/v1/payments/conversions` | `PaymentsController.getConversions` | won't do | Payments are out of scope. |
+| PUT | `/v1/profile` | `ProfileController.setProfile` | todo |  |
+| GET | `/v1/profile/{identifier}/{version}` | `ProfileController.getProfile` | todo |  |
+| GET | `/v1/profile/{identifier}/{version}/{credentialRequest}` | `ProfileController.getProfile` | todo |  |
+| GET | `/v1/profile/{identifier}` | `ProfileController.getUnversionedProfile` | todo |  |
+| POST | `/v1/profile/identity_check/batch` | `ProfileController.runBatchIdentityCheck` | todo |  |
+| PUT | `/v1/provisioning/{destination}` | `ProvisioningController.sendProvisioningMessage` | todo |  |
+| POST | `/v1/registration` | `RegistrationController.register` | todo |  |
+| GET | `/v2/config` | `RemoteConfigController.getAll` | todo | Served from the config file. |
+| GET | `/v1/storage/auth` | `SecureStorageController.getAuth` | todo | Credentials for the storage service. |
+| GET | `/v2/{name}/auth` | `SecureValueRecovery2Controller.getAuth` | won't do | SVR2 needs an enclave. |
+| POST | `/v2/{name}/auth/check` | `SecureValueRecovery2Controller.authCheck` | won't do | SVR2 needs an enclave. |
+| GET | `/v1/sticker/pack/form/{count}` | `StickerController.getStickersForm` | todo | Sticker pack upload. |
+| DELETE | `/v1/subscription/{subscriberId}` | `SubscriptionController.deleteSubscriber` | won't do | Subscriptions are out of scope. |
+| PUT | `/v1/subscription/{subscriberId}` | `SubscriptionController.updateSubscriber` | won't do | Subscriptions are out of scope. |
+| POST | `/v1/subscription/{subscriberId}/create_payment_method` | `SubscriptionController.createPaymentMethod` | won't do | Subscriptions are out of scope. |
+| POST | `/v1/subscription/{subscriberId}/create_payment_method/paypal` | `SubscriptionController.createPayPalPaymentMethod` | won't do | Subscriptions are out of scope. |
+| POST | `/v1/subscription/{subscriberId}/default_payment_method/{processor}/{paymentMethodToken}` | `SubscriptionController.setDefaultPaymentMethodWithProcessor` | won't do | Subscriptions are out of scope. |
+| PUT | `/v1/subscription/{subscriberId}/level/{level}/{currency}/{idempotencyKey}` | `SubscriptionController.setSubscriptionLevel` | won't do | Subscriptions are out of scope. |
+| POST | `/v1/subscription/{subscriberId}/appstore/{originalTransactionId}` | `SubscriptionController.setAppStoreSubscription` | won't do | Subscriptions are out of scope. |
+| POST | `/v1/subscription/{subscriberId}/playbilling/{purchaseToken}` | `SubscriptionController.setPlayStoreSubscription` | won't do | Subscriptions are out of scope. |
+| GET | `/v1/subscription/configuration` | `SubscriptionController.getConfiguration` | won't do | Subscriptions are out of scope. |
+| GET | `/v1/subscription/bank_mandate/{bankTransferType}` | `SubscriptionController.getBankMandate` | won't do | Subscriptions are out of scope. |
+| GET | `/v1/subscription/{subscriberId}` | `SubscriptionController.getSubscriptionInformation` | won't do | Subscriptions are out of scope. |
+| POST | `/v1/subscription/{subscriberId}/receipt_credentials` | `SubscriptionController.createSubscriptionReceiptCredential` | won't do | Subscriptions are out of scope. |
+| POST | `/v1/subscription/{subscriberId}/default_payment_method_for_ideal/{setupIntentId}` | `SubscriptionController.setDefaultPaymentMethodForIdeal` | won't do | Subscriptions are out of scope. |
+| POST | `/v1/verification/session` | `VerificationController.createSession` | todo |  |
+| PATCH | `/v1/verification/session/{sessionId}` | `VerificationController.updateSession` | todo |  |
+| GET | `/v1/verification/session/{sessionId}` | `VerificationController.getSession` | todo |  |
+| POST | `/v1/verification/session/{sessionId}/code` | `VerificationController.requestVerificationCode` | todo |  |
+| PUT | `/v1/verification/session/{sessionId}/code` | `VerificationController.verifyCode` | todo |  |
+
+## WebSocket endpoints
+
+Clients upgrade these paths to a WebSocket. Requests from the client on the
+main socket are routed like the HTTP routes above.
+
+| Path | Status | Notes |
+|---|---|---|
+| `/v1/websocket/` | todo | Main socket, authenticated or unidentified. |
+| `/v1/websocket/provisioning/` | todo | Used by a new device while it is being linked. |
+
+## Requests sent by the server
+
+The server sends these requests to clients over a WebSocket.
+
+| Method | Path | Socket | Status | Notes |
+|---|---|---|---|---|
+| PUT | `/api/v1/message` | main | todo | Delivers one `Envelope`. |
+| PUT | `/api/v1/queue/empty` | main | todo | Sent once stored messages are drained. |
+| PUT | `/v1/address` | provisioning | todo | Tells the new device its provisioning address. |
+| PUT | `/v1/message` | provisioning | todo | Relays the `ProvisionMessage`. |
+
+## Routes specific to this server
+
+| Method | Path | Status | Notes |
+|---|---|---|---|
+| GET | `/health` | done | Health check, fails if the database does not answer. |
