@@ -52,7 +52,7 @@ Status is one of `todo`, `done` or `won't do`.
 | PUT | `/v1/call_quality_survey` | `CallQualitySurveyController.submitCallQualitySurvey` | won't do | Accept and discard, if clients need it. |
 | GET | `/v2/calling/relays` | `CallRoutingControllerV2.getCallingRelays` | todo | Needs a TURN server. |
 | GET | `/v1/certificate/delivery` | `CertificateController.getDeliveryCertificate` | done |  |
-| GET | `/v1/certificate/auth/group` | `CertificateController.getGroupAuthenticationCredentials` | todo |  |
+| GET | `/v1/certificate/auth/group` | `CertificateController.getGroupAuthenticationCredentials` | done | Call link credentials use one set of parameters and ignore `v101`. |
 | PUT | `/v1/challenge` | `ChallengeController.handleChallengeResponse` | won't do | No captcha or push challenges. |
 | POST | `/v1/challenge/push` | `ChallengeController.requestPushChallenge` | won't do | No captcha or push challenges. |
 | GET | `/v1/devicecheck/attest` | `DeviceCheckController.attestChallenge` | won't do | Apple DeviceCheck is out of scope. |
