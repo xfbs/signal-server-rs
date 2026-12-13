@@ -5,8 +5,10 @@
 //! download them. Object names are restricted to a few characters, so that
 //! they always map to a path inside the directory.
 
+use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 use tokio::fs::{File, OpenOptions};
 
@@ -17,6 +19,42 @@ const MAX_SEGMENT_LENGTH: usize = 64;
 #[derive(Debug, Clone)]
 pub struct FileStore {
     root: PathBuf,
+}
+
+/// Set of object names that a request is currently writing.
+#[derive(Debug, Clone, Default)]
+pub struct WriteLocks {
+    names: Arc<Mutex<HashSet<String>>>,
+}
+
+/// Exclusive right to write one object, released when dropped.
+#[derive(Debug)]
+pub struct WriteLock {
+    locks: WriteLocks,
+    name: String,
+}
+
+impl WriteLocks {
+    /// Locks `name`, or returns `None` if another request holds the lock.
+    pub fn try_lock(&self, name: &str) -> Option<WriteLock> {
+        self.names().insert(name.to_owned()).then(|| WriteLock {
+            locks: self.clone(),
+            name: name.to_owned(),
+        })
+    }
+
+    fn names(&self) -> MutexGuard<'_, HashSet<String>> {
+        // A panic while holding the lock cannot leave the set inconsistent.
+        self.names
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl Drop for WriteLock {
+    fn drop(&mut self) {
+        self.locks.names().remove(&self.name);
+    }
 }
 
 /// Checks that `name` is a valid object name: one or two segments separated by
@@ -186,6 +224,16 @@ mod tests {
                 )));
             }
         }
+    }
+
+    #[test]
+    fn write_locks() {
+        let locks = WriteLocks::default();
+        let lock = locks.try_lock("a").unwrap();
+        assert!(locks.try_lock("a").is_none());
+        assert!(locks.try_lock("b").is_some());
+        drop(lock);
+        assert!(locks.try_lock("a").is_some());
     }
 
     #[tokio::test]

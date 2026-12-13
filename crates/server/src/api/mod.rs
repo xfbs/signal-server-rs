@@ -18,6 +18,7 @@ mod provisioning;
 mod registration;
 #[cfg(test)]
 mod test_util;
+mod tus;
 mod verification;
 mod websocket;
 
@@ -27,7 +28,7 @@ pub use error::{ApiError, ApiResult};
 use crate::config::Config;
 use crate::db::Database;
 use crate::delivery::DeliveryHub;
-use crate::files::FileStore;
+use crate::files::{FileStore, WriteLocks};
 use crate::keys::ServerKeys;
 use crate::linking::LinkNotifier;
 use crate::provisioning::ProvisioningHub;
@@ -58,6 +59,8 @@ pub struct AppState {
     pub links: LinkNotifier,
     /// Open provisioning sockets of new devices.
     pub provisioning: ProvisioningHub,
+    /// Uploads that a request is writing to.
+    pub upload_locks: WriteLocks,
 }
 
 /// Name of the directory below the data directory that holds uploaded files.
@@ -75,6 +78,7 @@ impl AppState {
             hub: DeliveryHub::default(),
             links: LinkNotifier::default(),
             provisioning: ProvisioningHub::default(),
+            upload_locks: WriteLocks::default(),
         })
     }
 }
@@ -95,6 +99,7 @@ pub fn router(state: AppState) -> Router {
         .merge(profiles::router())
         .merge(devices::router())
         .merge(provisioning::router())
+        .merge(tus::router())
         .with_state(state)
 }
 

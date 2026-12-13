@@ -150,3 +150,8 @@ The server sends these requests to clients over a WebSocket.
 | GET | `/health` | done | Health check, fails if the database does not answer. |
 | POST | `/cdn0` | done | Accepts avatar uploads with a form signed by `PUT /v1/profile`. Stands in for the CDN that clients upload to. |
 | GET | `/cdn0/{name}` | done | Serves uploaded files, such as `profiles/{id}` avatars. |
+| OPTIONS | `/cdn3/attachments` | done | Lists the supported tus extensions. |
+| POST | `/cdn3/attachments` | done | Starts a tus upload of an attachment, authorized by the bearer token of an upload form. Supports creation with data and deferred lengths. |
+| HEAD | `/cdn3/attachments/{key}` | done | Reports the offset of an upload, or the size of a finished attachment when sent without a token. |
+| PATCH | `/cdn3/attachments/{key}` | done | Appends to an upload at the given offset. |
+| GET | `/cdn3/attachments/{key}` | done | Serves finished attachments, with support for a single byte range. |
