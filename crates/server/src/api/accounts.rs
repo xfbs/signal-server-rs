@@ -1,16 +1,17 @@
 //! Account management (`/v1/accounts`).
 
 use super::auth::AuthenticatedDevice;
-use super::entities::{AccountAttributes, AccountIdentityResponse};
+use super::entities::{AccountAttributes, AccountIdentityResponse, MAX_DEVICE_NAME_LEN};
 use super::registration::SIGNAL_AGENT;
 use super::{ApiError, ApiResult, AppState, ClientIp, now_millis};
 use crate::capabilities::Capability;
-use crate::identifiers::ServiceId;
+use crate::identifiers::{DeviceId, ServiceId};
 use crate::limits::Limit;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, head, put};
 use axum::{Json, Router};
+use serde::Deserialize;
 
 /// Routes for account management.
 pub fn router() -> Router<AppState> {
@@ -19,6 +20,8 @@ pub fn router() -> Router<AppState> {
         // Clients send this path with a trailing slash.
         .route("/v1/accounts/attributes", put(set_attributes))
         .route("/v1/accounts/attributes/", put(set_attributes))
+        .route("/v1/accounts/name", put(set_device_name))
+        .route("/v1/accounts/name/", put(set_device_name))
         .route("/v1/accounts/me", delete(delete_account))
         .route("/v1/accounts/account/{identifier}", head(account_exists))
 }
@@ -89,6 +92,50 @@ async fn set_attributes(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeviceNameRequest {
+    #[serde(with = "crate::base64::bytes")]
+    device_name: Vec<u8>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeviceNameQuery {
+    device_id: Option<u8>,
+}
+
+/// Sets the encrypted name of a device. The primary device can rename any
+/// device of the account, and linked devices only themselves.
+async fn set_device_name(
+    State(state): State<AppState>,
+    auth: AuthenticatedDevice,
+    Query(query): Query<DeviceNameQuery>,
+    Json(request): Json<DeviceNameRequest>,
+) -> ApiResult<StatusCode> {
+    if request.device_name.is_empty() || request.device_name.len() > MAX_DEVICE_NAME_LEN {
+        return Err(ApiError::unprocessable());
+    }
+    let target = match query.device_id {
+        Some(id) => DeviceId::new(id).ok_or_else(ApiError::not_found)?,
+        None => auth.device_id,
+    };
+    if state.db.device(auth.aci, target).await?.is_none() {
+        return Err(ApiError::not_found());
+    }
+    if !auth.device_id.is_primary() && auth.device_id != target {
+        return Err(ApiError::forbidden());
+    }
+    if !state
+        .db
+        .set_device_name(auth.aci, target, &request.device_name)
+        .await?
+    {
+        return Err(ApiError::not_found());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn delete_account(
     State(state): State<AppState>,
     auth: AuthenticatedDevice,
@@ -103,9 +150,77 @@ async fn delete_account(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_util::{TestServer, basic_auth};
+    use super::super::devices::tests::{NUMBER, link_new_device};
+    use super::super::test_util::{TestAccount, TestServer, basic_auth};
+    use crate::identifiers::DeviceId;
     use axum::http::{Method, StatusCode};
     use serde_json::{Value, json};
+
+    /// Registers an account with a linked device and returns the account and
+    /// the linked device's authorization header.
+    async fn account_with_linked_device(server: &TestServer) -> (TestAccount, String) {
+        let account = server.register_account(NUMBER).await;
+        let device = link_new_device(server, &account).await;
+        let auth = basic_auth(&format!("{}.{device}", account.aci), "linked");
+        (account, auth)
+    }
+
+    async fn set_name(server: &TestServer, auth: &str, query: &str, name: &[u8]) -> StatusCode {
+        let body = json!({"deviceName": crate::base64::encode(name)});
+        let uri = format!("/v1/accounts/name{query}");
+        server
+            .json(Method::PUT, &uri, Some(auth), Some(body))
+            .await
+            .0
+    }
+
+    async fn device_name(server: &TestServer, account: &TestAccount, id: u8) -> Option<Vec<u8>> {
+        let aci = account.aci.parse().unwrap();
+        let device = DeviceId::new(id).unwrap();
+        let device = server.state.db.device(aci, device).await.unwrap().unwrap();
+        device.settings.name
+    }
+
+    #[tokio::test]
+    async fn devices_rename_themselves() {
+        let server = TestServer::new().await;
+        let (account, linked) = account_with_linked_device(&server).await;
+        let status = set_name(&server, &account.auth, "", b"phone").await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let status = set_name(&server, &linked, "/", b"laptop").await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(device_name(&server, &account, 1).await.unwrap(), b"phone");
+        assert_eq!(device_name(&server, &account, 2).await.unwrap(), b"laptop");
+    }
+
+    #[tokio::test]
+    async fn only_primary_renames_other_devices() {
+        let server = TestServer::new().await;
+        let (account, linked) = account_with_linked_device(&server).await;
+        let status = set_name(&server, &account.auth, "?deviceId=2", b"tablet").await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(device_name(&server, &account, 2).await.unwrap(), b"tablet");
+
+        let status = set_name(&server, &linked, "?deviceId=1", b"mine").await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(device_name(&server, &account, 1).await, None);
+    }
+
+    #[tokio::test]
+    async fn device_name_is_validated() {
+        let server = TestServer::new().await;
+        let account = server.register_account(NUMBER).await;
+        for id in [0, 3] {
+            let status = set_name(&server, &account.auth, &format!("?deviceId={id}"), b"x").await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+        }
+        let status = set_name(&server, &account.auth, "", b"").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let status = set_name(&server, &account.auth, "", &[0; 226]).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let status = set_name(&server, &account.auth, "", &[0; 225]).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
 
     #[tokio::test]
     async fn whoami_returns_account() {

@@ -422,7 +422,7 @@ async fn set_capabilities(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::api::entities::tests::{signed_ec_key, signed_kem_key};
     use crate::api::test_util::{TestAccount, TestServer, basic_auth};
@@ -432,7 +432,7 @@ mod tests {
     use serde_json::{Value, json};
     use signal_crypto::SimpleHpkeReceiver;
 
-    const NUMBER: &str = "+14155550100";
+    pub(in crate::api) const NUMBER: &str = "+14155550100";
 
     /// Builds a link request for `account`, signed by its identity keys.
     fn link_body(account: &TestAccount, token: &str) -> Value {
@@ -480,7 +480,7 @@ mod tests {
     }
 
     /// Links a new device to `account` and returns its device ID.
-    async fn link_new_device(server: &TestServer, account: &TestAccount) -> u64 {
+    pub(in crate::api) async fn link_new_device(server: &TestServer, account: &TestAccount) -> u64 {
         let (status, token) = link_token(server, &account.auth).await;
         assert_eq!(status, StatusCode::OK, "{token}");
         let code = token["verificationCode"].as_str().unwrap();

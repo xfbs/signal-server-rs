@@ -411,6 +411,23 @@ impl Database {
         )
     }
 
+    /// Sets the encrypted name of a device. Returns false if the device does
+    /// not exist.
+    pub async fn set_device_name(
+        &self,
+        aci: Uuid,
+        device_id: DeviceId,
+        name: &[u8],
+    ) -> anyhow::Result<bool> {
+        let result = sqlx::query("UPDATE devices SET name = ? WHERE aci = ? AND device_id = ?")
+            .bind(name)
+            .bind(aci.hyphenated())
+            .bind(device_id.get())
+            .execute(self.pool())
+            .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
     /// Lists the devices of an account, ordered by device ID.
     pub async fn devices(&self, aci: Uuid) -> anyhow::Result<Vec<Device>> {
         Ok(
@@ -873,6 +890,35 @@ pub(crate) mod tests {
             .unwrap();
         assert_ne!(lock.hash, "token");
         assert!(lock.verify("token"));
+    }
+
+    #[tokio::test]
+    async fn set_device_name_changes_only_the_name() {
+        let (_dir, db) = database().await;
+        let registration = registration("+14155550100", "pw");
+        let (account, _) = db.register(&registration, 0).await.unwrap();
+        assert!(
+            db.set_device_name(account.aci, DeviceId::PRIMARY, &[4, 5])
+                .await
+                .unwrap()
+        );
+        let device = db
+            .device(account.aci, DeviceId::PRIMARY)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(device.settings.name, Some(vec![4, 5]));
+        assert_eq!(
+            device.settings.registration_id,
+            registration.device.registration_id
+        );
+
+        let missing = DeviceId::new(2).unwrap();
+        assert!(
+            !db.set_device_name(account.aci, missing, &[1])
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]

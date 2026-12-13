@@ -18,7 +18,7 @@ const MAX_REGISTRATION_ID: u32 = 0x3FFF;
 const MAX_KEY_ID: u32 = (1 << 31) - 1;
 
 /// Maximum length of an encrypted device name, in bytes.
-const MAX_DEVICE_NAME_LEN: usize = 225;
+pub(super) const MAX_DEVICE_NAME_LEN: usize = 225;
 
 /// Length of an unidentified access key, in bytes.
 const UNIDENTIFIED_ACCESS_KEY_LEN: usize = 16;

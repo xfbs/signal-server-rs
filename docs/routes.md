@@ -19,7 +19,7 @@ memory and adjustable in the `[rate_limits]` section of the configuration.
 | DELETE | `/v1/accounts/apn` | `AccountController.deleteApnRegistrationId` | todo | Needs push support. |
 | PUT | `/v1/accounts/registration_lock` | `AccountController.setRegistrationLock` | done |  |
 | DELETE | `/v1/accounts/registration_lock` | `AccountController.removeRegistrationLock` | done |  |
-| PUT | `/v1/accounts/name` | `AccountController.setName` | todo |  |
+| PUT | `/v1/accounts/name` | `AccountController.setName` | done |  |
 | PUT | `/v1/accounts/attributes` | `AccountController.setAccountAttributes` | done |  |
 | GET | `/v1/accounts/whoami` | `AccountController.whoAmI` | done |  |
 | DELETE | `/v1/accounts/username_hash` | `AccountController.deleteUsernameHash` | done |  |
