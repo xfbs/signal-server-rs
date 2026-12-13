@@ -68,10 +68,10 @@ memory and adjustable in the `[rate_limits]` section of the configuration.
 | PUT | `/v1/devices/link` | `DeviceController.linkDevice` | done | No capability currently prevents downgrades, so that check is left out. |
 | GET | `/v1/devices/wait_for_linked_device/{tokenIdentifier}` | `DeviceController.waitForLinkedDevice` | done |  |
 | PUT | `/v1/devices/capabilities` | `DeviceController.setCapabilities` | done |  |
-| PUT | `/v1/devices/restore_account/{token}` | `DeviceController.recordRestoreAccountRequest` | todo | Device transfer. |
-| GET | `/v1/devices/restore_account/{token}` | `DeviceController.waitForDeviceTransferRequest` | todo | Device transfer. |
-| PUT | `/v1/devices/transfer_archive` | `DeviceController.recordTransferArchiveUploaded` | todo |  |
-| GET | `/v1/devices/transfer_archive` | `DeviceController.waitForTransferArchive` | todo |  |
+| PUT | `/v1/devices/restore_account/{token}` | `DeviceController.recordRestoreAccountRequest` | done | Kept in memory for an hour. |
+| GET | `/v1/devices/restore_account/{token}` | `DeviceController.waitForDeviceTransferRequest` | done | Kept in memory for an hour. |
+| PUT | `/v1/devices/transfer_archive` | `DeviceController.recordTransferArchiveUploaded` | done | Kept in memory for an hour. |
+| GET | `/v1/devices/transfer_archive` | `DeviceController.waitForTransferArchive` | done | Kept in memory for an hour. |
 | GET | `/v2/directory/auth` | `DirectoryV2Controller.getAuthToken` | won't do | CDSI needs an enclave. A simpler replacement is planned. |
 | POST | `/v1/donation/redeem-receipt` | `DonationController.redeemReceipt` | won't do | Donations are out of scope. |
 | POST | `/v1/donation/permit` | `DonationController.createPermits` | won't do | Donations are out of scope. |

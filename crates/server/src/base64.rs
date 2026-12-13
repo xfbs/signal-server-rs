@@ -1,7 +1,7 @@
 //! Base64 encoding as used in the API and configuration.
 //!
 //! Decoding accepts input with or without padding, as the reference server does.
-//! Encoding always adds padding.
+//! Encoding adds padding unless a function says otherwise.
 
 use base64::Engine;
 use base64::alphabet;
@@ -24,6 +24,11 @@ pub const URL_SAFE: GeneralPurpose = GeneralPurpose::new(
 /// Encodes bytes as padded standard base64.
 pub fn encode(bytes: impl AsRef<[u8]>) -> String {
     STANDARD.encode(bytes)
+}
+
+/// Encodes bytes as standard base64 without padding.
+pub fn encode_unpadded(bytes: impl AsRef<[u8]>) -> String {
+    base64::engine::general_purpose::STANDARD_NO_PAD.encode(bytes)
 }
 
 /// Encodes bytes as padded URL-safe base64, as used in object names.

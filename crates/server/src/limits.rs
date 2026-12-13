@@ -82,6 +82,14 @@ limits! {
     AllocateDevice = "allocate_device", 6, minutes(2);
     /// Linking new devices, by account.
     VerifyDevice = "verify_device", 6, minutes(2);
+    /// Asking an old device to restore account data, by IP address.
+    RecordDeviceTransferRequest = "record_device_transfer_request", 10, Duration::from_millis(100);
+    /// Waiting for a new device's restore request, by IP address.
+    WaitForDeviceTransferRequest = "wait_for_device_transfer_request", 10, Duration::from_millis(100);
+    /// Announcing transfer archives, by account.
+    UploadTransferArchive = "upload_transfer_archive", 10, minutes(1);
+    /// Waiting for a transfer archive, by device.
+    WaitForTransferArchive = "wait_for_transfer_archive", 10, Duration::from_secs(30);
     /// Waiting for a new device to be linked, by account.
     WaitForLinkedDevice = "wait_for_linked_device", 10, Duration::from_secs(30);
     /// Fetching profiles, by requesting account.

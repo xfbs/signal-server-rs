@@ -26,6 +26,7 @@ pub mod remote_config;
 mod storage;
 #[cfg(test)]
 mod test_util;
+mod transfer;
 mod tus;
 mod usernames;
 mod verification;
@@ -43,6 +44,7 @@ use crate::files::{FileStore, WriteLocks};
 use crate::keys::ServerKeys;
 use crate::limits::{Limit, RateLimiter};
 use crate::linking::LinkNotifier;
+use crate::mailbox::Mailbox;
 use crate::provisioning::ProvisioningHub;
 use crate::upload::UploadSigner;
 use axum::extract::State;
@@ -78,6 +80,10 @@ pub struct AppState {
     pub storage_credentials: CredentialIssuer,
     /// Rate limits shared by all requests.
     pub limiter: RateLimiter,
+    /// Requests of new devices to restore account data, by token.
+    pub restore_requests: Mailbox<String, transfer::RestoreRequest>,
+    /// Where transfer archives for linked devices were uploaded.
+    pub transfer_archives: Mailbox<transfer::ArchiveKey, transfer::TransferArchive>,
 }
 
 /// Name of the directory below the data directory that holds uploaded files.
@@ -92,7 +98,10 @@ impl AppState {
 
     /// Creates the state for serving `config` from `db`.
     pub fn new(config: Config, db: Database) -> anyhow::Result<Self> {
+        let (restore_requests, transfer_archives) = transfer::mailboxes();
         Ok(Self {
+            restore_requests,
+            transfer_archives,
             db,
             upload_signer: UploadSigner::derive(&config.secrets.zkgroup),
             storage_credentials: CredentialIssuer::derive(
@@ -135,6 +144,7 @@ pub fn router(state: AppState) -> Router {
         .merge(numbers::router())
         .merge(remote_config::router())
         .merge(registration_lock::router())
+        .merge(transfer::router())
         .with_state(state)
 }
 
@@ -191,6 +201,8 @@ async fn clean_up_periodically(state: AppState) {
     loop {
         interval.tick().await;
         state.limiter.prune();
+        state.restore_requests.prune();
+        state.transfer_archives.prune();
         if let Err(error) = tus::collect_garbage(&state, now_millis()).await {
             tracing::error!(error = format!("{error:#}"), "cleanup failed");
         }
