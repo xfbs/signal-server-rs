@@ -21,6 +21,7 @@ pub mod identifiers;
 pub mod keys;
 pub mod limits;
 pub mod linking;
+pub mod mailbox;
 pub mod provisioning;
 pub mod upload;
 pub mod verification;
