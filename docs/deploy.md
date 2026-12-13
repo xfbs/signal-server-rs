@@ -157,8 +157,16 @@ the server is stopped:
 ```sh
 signal-server-rs accounts list
 signal-server-rs accounts show +14155550100
+signal-server-rs accounts unlock +14155550100
 signal-server-rs accounts delete +14155550100 --yes
 ```
+
+An account with a registration lock can only be registered again with the
+lock token, which clients derive from the user's PIN, until none of its
+devices has been seen for a week. Clients normally recover the token through
+Signal's secure value recovery service, which this server does not provide.
+A user who lost all devices can wait for the lock to expire, or the
+administrator can remove it with `accounts unlock`.
 
 With the container image, run them in the running container:
 

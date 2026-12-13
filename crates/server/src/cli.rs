@@ -79,6 +79,16 @@ pub enum AccountsCommand {
         account: String,
     },
 
+    /// Remove the registration lock of an account.
+    ///
+    /// This lets someone who verifies the account's phone number register it
+    /// again, for example a user who lost all devices and cannot wait for the
+    /// lock to expire.
+    Unlock {
+        /// ACI or phone number of the account.
+        account: String,
+    },
+
     /// Delete an account with its devices, messages and profiles.
     ///
     /// Devices that are connected to a running server keep their open
@@ -174,6 +184,14 @@ async fn run_accounts(
         AccountsCommand::Show { account } => {
             crate::admin::show_account(db, &find(account).await?).await
         }
+        AccountsCommand::Unlock { account } => {
+            let account = find(account).await?;
+            db.set_registration_lock(account.aci, None).await?;
+            Ok(format!(
+                "removed the registration lock of {} ({})\n",
+                account.aci, account.number
+            ))
+        }
         AccountsCommand::Delete { account, yes } => {
             let account = find(account).await?;
             if !yes {
@@ -261,6 +279,19 @@ mod tests {
             };
             run_accounts(&config, &db, command)
         };
+        let lock = crate::auth::SaltedTokenHash::generate("token", &mut rand::rng());
+        let aci = db
+            .accounts()
+            .await
+            .unwrap()
+            .first()
+            .map(|account| account.aci)
+            .unwrap();
+        db.set_registration_lock(aci, Some(&lock)).await.unwrap();
+        run(&["accounts", "unlock", "+14155550100"]).await.unwrap();
+        let account = db.account(aci).await.unwrap().unwrap();
+        assert_eq!(account.settings.registration_lock, None);
+
         assert!(run(&["accounts", "delete", "+14155550100"]).await.is_err());
         assert_eq!(run(&["accounts", "list"]).await.unwrap().lines().count(), 1);
         let output = run(&["accounts", "delete", "+14155550100", "--yes"])

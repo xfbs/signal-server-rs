@@ -56,6 +56,11 @@ pub async fn show_account(db: &Database, account: &Account) -> anyhow::Result<St
         account.settings.discoverable_by_phone_number
     )?;
     writeln!(output, "username\t{}", username.is_some())?;
+    writeln!(
+        output,
+        "registration lock\t{}",
+        account.settings.registration_lock.is_some()
+    )?;
     for device in db.devices(account.aci).await? {
         writeln!(
             output,
@@ -160,6 +165,7 @@ mod tests {
         let shown = show_account(&db, &by_number).await.unwrap();
         assert!(shown.contains("number\t+14155550100\n"));
         assert!(shown.contains("username\tfalse\n"));
+        assert!(shown.contains("registration lock\tfalse\n"));
         assert!(shown.contains("device 1\tcreated 2000-02-29\tlast seen 2000-02-29\ttest\n"));
 
         delete_account(&db, &files, &by_number).await.unwrap();
