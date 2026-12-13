@@ -43,6 +43,7 @@ impl TestServer {
             data_dir: dir.path().to_owned(),
             verification,
             client_ip_header: None,
+            remote_config: Default::default(),
             rate_limits: Default::default(),
             secrets: Secrets::generate(&mut StdRng::seed_from_u64(0)).unwrap(),
         };

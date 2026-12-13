@@ -36,6 +36,7 @@ impl TestServer {
                 code: verification_code.clone(),
             },
             client_ip_header: None,
+            remote_config: Default::default(),
             rate_limits: Default::default(),
             secrets: Secrets::generate(&mut rand::rng())?,
         };

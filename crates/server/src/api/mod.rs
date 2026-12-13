@@ -21,6 +21,7 @@ mod profiles;
 mod protobuf;
 mod provisioning;
 mod registration;
+pub mod remote_config;
 mod storage;
 #[cfg(test)]
 mod test_util;
@@ -131,6 +132,7 @@ pub fn router(state: AppState) -> Router {
         .merge(storage::router())
         .merge(usernames::router())
         .merge(numbers::router())
+        .merge(remote_config::router())
         .with_state(state)
 }
 

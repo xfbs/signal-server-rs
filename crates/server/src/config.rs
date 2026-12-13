@@ -42,6 +42,15 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_ip_header: Option<String>,
 
+    /// Remote configuration entries for clients, by name, such as
+    /// `"global.attachments.maxBytes" = "104857600"`.
+    ///
+    /// These replace the server's defaults or add to them. Entries whose name
+    /// starts with `android.`, `ios.` or `desktop.` only go to clients on that
+    /// platform.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub remote_config: BTreeMap<String, String>,
+
     /// Rate limits that differ from the defaults, by name.
     ///
     /// For example, `messages = { capacity = 60, regeneration = "1s" }` lets
@@ -73,6 +82,13 @@ impl Config {
     pub fn parse(text: &str) -> anyhow::Result<Self> {
         let config: Self = toml::from_str(text)?;
         crate::limits::validate_overrides(&config.rate_limits)?;
+        if let Some(name) = config
+            .remote_config
+            .keys()
+            .find(|name| !crate::api::remote_config::is_valid_name(name))
+        {
+            bail!("remote config name {name:?} may only use letters, digits and dots");
+        }
         if let Some(header) = &config.client_ip_header {
             axum::http::HeaderName::try_from(header.as_str())
                 .with_context(|| format!("client_ip_header {header:?} is not a header name"))?;
@@ -137,6 +153,7 @@ mod tests {
                 code: "123456".into(),
             },
             client_ip_header: None,
+            remote_config: BTreeMap::new(),
             rate_limits: BTreeMap::new(),
             secrets: Secrets::generate(&mut StdRng::seed_from_u64(0)).unwrap(),
         }
@@ -260,5 +277,18 @@ mod tests {
         );
         let text = text.replace("messages", "nonsense");
         assert!(Config::parse(&text).is_err());
+    }
+
+    #[test]
+    fn rejects_bad_remote_config_names() {
+        let text = |name: &str| {
+            format!(
+                "data_dir = \"data\"\n[remote_config]\n\"{name}\" = \"1\"\n{}",
+                secrets_toml()
+            )
+        };
+        let config = Config::parse(&text("global.feature")).unwrap();
+        assert_eq!(config.remote_config["global.feature"], "1");
+        assert!(Config::parse(&text("global feature")).is_err());
     }
 }

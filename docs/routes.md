@@ -101,7 +101,7 @@ memory and adjustable in the `[rate_limits]` section of the configuration.
 | POST | `/v1/profile/identity_check/batch` | `ProfileController.runBatchIdentityCheck` | done | Not rate limited. |
 | PUT | `/v1/provisioning/{destination}` | `ProvisioningController.sendProvisioningMessage` | done | |
 | POST | `/v1/registration` | `RegistrationController.register` | done | Phone number and session only. Registration lock is not enforced yet. |
-| GET | `/v2/config` | `RemoteConfigController.getAll` | todo | Served from the config file. |
+| GET | `/v2/config` | `RemoteConfigController.getAll` | done | Defaults match the server limits and the config file can change them. No gradual rollouts by percentage. |
 | GET | `/v1/storage/auth` | `SecureStorageController.getAuth` | done | Credentials for the storage service routes, valid for a day. |
 | GET | `/v2/{name}/auth` | `SecureValueRecovery2Controller.getAuth` | won't do | SVR2 needs an enclave. |
 | POST | `/v2/{name}/auth/check` | `SecureValueRecovery2Controller.authCheck` | won't do | SVR2 needs an enclave. |
