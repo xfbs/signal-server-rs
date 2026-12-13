@@ -8,6 +8,7 @@ mod attachments;
 mod auth;
 mod cdn;
 mod certificates;
+mod client_ip;
 mod devices;
 mod entities;
 mod error;
@@ -29,6 +30,7 @@ mod verification;
 mod websocket;
 
 pub use auth::AuthenticatedDevice;
+pub use client_ip::ClientIp;
 pub use error::{ApiError, ApiResult};
 
 use crate::config::Config;
@@ -44,6 +46,7 @@ use crate::upload::UploadSigner;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Router, routing::get};
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
@@ -160,7 +163,8 @@ pub async fn serve_on(
     tracing::info!(address = %listener.local_addr()?, "listening");
     let state = AppState::new(config, db)?;
     let cleanup = tokio::spawn(clean_up_periodically(state.clone()));
-    let result = axum::serve(listener, router(state))
+    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    let result = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
         .await;
     cleanup.abort();

@@ -86,6 +86,7 @@ impl Cli {
                     public_url,
                     data_dir,
                     verification: VerificationMode::default(),
+                    client_ip_header: None,
                     rate_limits: Default::default(),
                     secrets: Secrets::generate(&mut rand::rng())?,
                 };

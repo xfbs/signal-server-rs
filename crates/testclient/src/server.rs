@@ -35,6 +35,7 @@ impl TestServer {
             verification: VerificationMode::Fixed {
                 code: verification_code.clone(),
             },
+            client_ip_header: None,
             rate_limits: Default::default(),
             secrets: Secrets::generate(&mut rand::rng())?,
         };

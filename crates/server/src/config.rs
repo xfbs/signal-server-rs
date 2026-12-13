@@ -33,6 +33,15 @@ pub struct Config {
     #[serde(default)]
     pub verification: VerificationMode,
 
+    /// Header in which a reverse proxy passes the client's address, such as
+    /// `X-Forwarded-For`.
+    ///
+    /// The server uses the last address in the header for limits by IP
+    /// address. Only set this behind a proxy that sets the header, since
+    /// clients could otherwise pick their own address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_ip_header: Option<String>,
+
     /// Rate limits that differ from the defaults, by name.
     ///
     /// For example, `messages = { capacity = 60, regeneration = "1s" }` lets
@@ -64,6 +73,10 @@ impl Config {
     pub fn parse(text: &str) -> anyhow::Result<Self> {
         let config: Self = toml::from_str(text)?;
         crate::limits::validate_overrides(&config.rate_limits)?;
+        if let Some(header) = &config.client_ip_header {
+            axum::http::HeaderName::try_from(header.as_str())
+                .with_context(|| format!("client_ip_header {header:?} is not a header name"))?;
+        }
         if let Some(url) = &config.public_url {
             let valid =
                 (url.starts_with("http://") || url.starts_with("https://")) && !url.ends_with('/');
@@ -123,6 +136,7 @@ mod tests {
             verification: VerificationMode::Fixed {
                 code: "123456".into(),
             },
+            client_ip_header: None,
             rate_limits: BTreeMap::new(),
             secrets: Secrets::generate(&mut StdRng::seed_from_u64(0)).unwrap(),
         }

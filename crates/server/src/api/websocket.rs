@@ -8,7 +8,7 @@
 //! client acknowledges it with a successful response.
 
 use super::auth::AuthenticatedDevice;
-use super::{AppState, now_millis};
+use super::{AppState, ClientIp, now_millis};
 use crate::delivery::Event;
 use axum::body::Body;
 use axum::extract::State;
@@ -59,13 +59,14 @@ pub struct ConnectionAuth(pub AuthenticatedDevice);
 async fn upgrade(
     State(state): State<AppState>,
     auth: Option<AuthenticatedDevice>,
+    ip: ClientIp,
     ws: WebSocketUpgrade,
 ) -> Response {
     ws.on_upgrade(move |socket| async move {
         if let Some(auth) = auth {
             tracing::debug!(aci = %auth.aci, device = %auth.device_id, "websocket connected");
         }
-        Connection::new(state, auth).run(socket).await;
+        Connection::new(state, auth, ip).run(socket).await;
     })
 }
 
@@ -75,6 +76,8 @@ struct Connection {
     /// Router for requests sent over the socket.
     app: Router,
     auth: Option<AuthenticatedDevice>,
+    /// Address of the client, attached to the requests sent over the socket.
+    ip: ClientIp,
     outgoing: mpsc::UnboundedSender<Vec<u8>>,
     outgoing_rx: Option<mpsc::UnboundedReceiver<Vec<u8>>>,
     next_request_id: u64,
@@ -86,12 +89,13 @@ struct Connection {
 }
 
 impl Connection {
-    fn new(state: AppState, auth: Option<AuthenticatedDevice>) -> Self {
+    fn new(state: AppState, auth: Option<AuthenticatedDevice>, ip: ClientIp) -> Self {
         let (outgoing, outgoing_rx) = mpsc::unbounded_channel();
         Self {
             app: super::router(state.clone()),
             state,
             auth,
+            ip,
             outgoing,
             outgoing_rx: Some(outgoing_rx),
             next_request_id: 0,
@@ -178,14 +182,18 @@ impl Connection {
     fn spawn_request(&self, request: WebSocketRequestMessage) {
         let app = self.app.clone();
         let auth = self.auth;
+        let ip = self.ip;
         let outgoing = self.outgoing.clone();
         tokio::spawn(async move {
             let id = request.id();
             let response = match build_request(request, auth) {
-                Some(request) => match app.oneshot(request).await {
-                    Ok(response) => response,
-                    Err(infallible) => match infallible {},
-                },
+                Some(mut request) => {
+                    request.extensions_mut().insert(ip);
+                    match app.oneshot(request).await {
+                        Ok(response) => response,
+                        Err(infallible) => match infallible {},
+                    }
+                }
                 None => StatusCode::BAD_REQUEST.into_response(),
             };
             let response = encode_response(id, response).await;
