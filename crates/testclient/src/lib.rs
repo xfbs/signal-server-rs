@@ -6,9 +6,11 @@
 //! drive one or more [`Client`]s against it.
 
 mod client;
+mod groups;
 mod server;
 mod socket;
 
 pub use client::{Account, Client, Identity};
+pub use groups::{GroupMember, GroupReply};
 pub use server::TestServer;
 pub use socket::{Push, Socket};
