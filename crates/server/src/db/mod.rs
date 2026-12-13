@@ -6,6 +6,7 @@
 
 mod accounts;
 mod keys;
+mod messages;
 mod verification;
 
 pub use accounts::{
@@ -13,6 +14,7 @@ pub use accounts::{
     start_of_day,
 };
 pub use keys::{DevicePreKeys, EcPreKey, KeyUpload};
+pub use messages::{NewMessage, StoredMessage};
 pub use verification::VerificationSession;
 
 use sqlx::Transaction;
