@@ -5,12 +5,14 @@
 //! latest version when the database is opened.
 
 mod accounts;
+mod keys;
 mod verification;
 
 pub use accounts::{
-    Account, AccountSettings, Device, DeviceKeys, DeviceSettings, IdentityType, Registration,
-    SignedKey, start_of_day,
+    Account, AccountSettings, Device, DeviceKeys, DeviceSettings, Registration, SignedKey,
+    start_of_day,
 };
+pub use keys::{DevicePreKeys, EcPreKey, KeyUpload};
 pub use verification::VerificationSession;
 
 use sqlx::Transaction;

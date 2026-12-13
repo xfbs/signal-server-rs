@@ -2,7 +2,7 @@
 
 use super::Database;
 use crate::auth::SaltedTokenHash;
-use crate::identifiers::{DeviceId, PhoneNumber};
+use crate::identifiers::{DeviceId, IdentityType, PhoneNumber, ServiceId};
 use sqlx::sqlite::SqliteRow;
 use sqlx::{FromRow, Row, SqliteConnection};
 use uuid::Uuid;
@@ -115,24 +115,6 @@ pub struct Registration {
     pub device: DeviceSettings,
     /// Primary device signed pre-keys.
     pub keys: DeviceKeys,
-}
-
-/// Which identity of an account a key belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IdentityType {
-    /// The account identity.
-    Aci,
-    /// The phone number identity.
-    Pni,
-}
-
-impl IdentityType {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Aci => "aci",
-            Self::Pni => "pni",
-        }
-    }
 }
 
 /// Milliseconds in a day.
@@ -319,6 +301,17 @@ impl Database {
             .await?)
     }
 
+    /// Looks up an account by an ACI or PNI.
+    pub async fn account_by_service_id(&self, id: ServiceId) -> anyhow::Result<Option<Account>> {
+        match id.kind {
+            IdentityType::Aci => self.account(id.uuid).await,
+            IdentityType::Pni => Ok(sqlx::query_as("SELECT * FROM accounts WHERE pni = ?")
+                .bind(id.uuid.hyphenated())
+                .fetch_optional(self.pool())
+                .await?),
+        }
+    }
+
     /// Looks up a device.
     pub async fn device(&self, aci: Uuid, device_id: DeviceId) -> anyhow::Result<Option<Device>> {
         Ok(
@@ -422,8 +415,9 @@ impl Database {
         device_id: DeviceId,
         identity: IdentityType,
     ) -> anyhow::Result<Option<SignedKey>> {
-        signed_key(
-            self,
+        let mut conn = self.pool().acquire().await?;
+        select_signed_key(
+            &mut conn,
             SignedKeyTable::EcSignedPreKeys,
             aci,
             device_id,
@@ -439,8 +433,9 @@ impl Database {
         device_id: DeviceId,
         identity: IdentityType,
     ) -> anyhow::Result<Option<SignedKey>> {
-        signed_key(
-            self,
+        let mut conn = self.pool().acquire().await?;
+        select_signed_key(
+            &mut conn,
             SignedKeyTable::KemLastResortKeys,
             aci,
             device_id,
@@ -450,9 +445,9 @@ impl Database {
     }
 }
 
-/// The tables holding signed pre-keys.
+/// The tables holding signed pre-keys that are used repeatedly.
 #[derive(Debug, Clone, Copy)]
-enum SignedKeyTable {
+pub(super) enum SignedKeyTable {
     EcSignedPreKeys,
     KemLastResortKeys,
 }
@@ -487,8 +482,9 @@ impl SignedKeyTable {
     }
 }
 
-async fn signed_key(
-    db: &Database,
+/// Looks up a signed pre-key of a device.
+pub(super) async fn select_signed_key(
+    conn: &mut SqliteConnection,
     table: SignedKeyTable,
     aci: Uuid,
     device_id: DeviceId,
@@ -498,7 +494,7 @@ async fn signed_key(
         .bind(aci.hyphenated())
         .bind(device_id.get())
         .bind(identity.as_str())
-        .fetch_optional(db.pool())
+        .fetch_optional(conn)
         .await?;
     Ok(row.map(|(key_id, public_key, signature)| SignedKey {
         key_id,
@@ -538,6 +534,27 @@ async fn insert_device(
     Ok(())
 }
 
+/// Stores a signed pre-key, replacing the previous one for the device and identity.
+pub(super) async fn upsert_signed_key(
+    conn: &mut SqliteConnection,
+    table: SignedKeyTable,
+    aci: Uuid,
+    device_id: DeviceId,
+    identity: IdentityType,
+    key: &SignedKey,
+) -> anyhow::Result<()> {
+    sqlx::query(table.upsert_sql())
+        .bind(aci.hyphenated())
+        .bind(device_id.get())
+        .bind(identity.as_str())
+        .bind(key.key_id)
+        .bind(&key.public_key)
+        .bind(&key.signature)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 async fn insert_device_keys(
     conn: &mut SqliteConnection,
     aci: Uuid,
@@ -560,15 +577,7 @@ async fn insert_device_keys(
         ),
     ];
     for (table, identity, key) in rows {
-        sqlx::query(table.upsert_sql())
-            .bind(aci.hyphenated())
-            .bind(device_id.get())
-            .bind(identity.as_str())
-            .bind(key.key_id)
-            .bind(&key.public_key)
-            .bind(&key.signature)
-            .execute(&mut *conn)
-            .await?;
+        upsert_signed_key(conn, table, aci, device_id, identity, key).await?;
     }
     Ok(())
 }
@@ -811,6 +820,30 @@ pub(crate) mod tests {
         assert!(!reregistered);
         assert_ne!(second.aci, first.aci);
         assert_eq!(second.pni, first.pni);
+    }
+
+    #[tokio::test]
+    async fn account_by_service_id() {
+        let (_dir, db) = database().await;
+        let (account, _) = db
+            .register(&registration("+14155550100", "pw"), 0)
+            .await
+            .unwrap();
+        let by_aci = db
+            .account_by_service_id(ServiceId::aci(account.aci))
+            .await
+            .unwrap();
+        let by_pni = db
+            .account_by_service_id(ServiceId::pni(account.pni))
+            .await
+            .unwrap();
+        assert_eq!(by_aci, Some(account.clone()));
+        assert_eq!(by_pni, Some(account.clone()));
+        let wrong_kind = db
+            .account_by_service_id(ServiceId::pni(account.aci))
+            .await
+            .unwrap();
+        assert_eq!(wrong_kind, None);
     }
 
     #[tokio::test]

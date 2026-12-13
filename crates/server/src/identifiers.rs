@@ -3,6 +3,7 @@
 use serde::{Deserialize, Deserializer, Serialize, de::Error};
 use std::fmt;
 use std::str::FromStr;
+use uuid::Uuid;
 
 /// A device ID, between 1 and 127. Device 1 is the primary device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -100,6 +101,115 @@ impl<'de> Deserialize<'de> for PhoneNumber {
     }
 }
 
+/// Which identity of an account something belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum IdentityType {
+    /// The account identity.
+    Aci,
+    /// The phone number identity.
+    Pni,
+}
+
+impl IdentityType {
+    /// Lowercase name, as used in the database and query parameters.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Aci => "aci",
+            Self::Pni => "pni",
+        }
+    }
+}
+
+impl FromStr for IdentityType {
+    type Err = InvalidIdentifier;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        if text.eq_ignore_ascii_case("aci") {
+            Ok(Self::Aci)
+        } else if text.eq_ignore_ascii_case("pni") {
+            Ok(Self::Pni)
+        } else {
+            Err(InvalidIdentifier)
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for IdentityType {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse()
+            .map_err(|_| D::Error::custom("expected ACI or PNI"))
+    }
+}
+
+/// A service identifier: an ACI or a PNI.
+///
+/// As a string, an ACI is a plain UUID, optionally prefixed with `ACI:`, and a
+/// PNI is a UUID prefixed with `PNI:`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ServiceId {
+    /// Whether this is an ACI or a PNI.
+    pub kind: IdentityType,
+    /// The UUID.
+    pub uuid: Uuid,
+}
+
+impl ServiceId {
+    /// An ACI.
+    pub fn aci(uuid: Uuid) -> Self {
+        Self {
+            kind: IdentityType::Aci,
+            uuid,
+        }
+    }
+
+    /// A PNI.
+    pub fn pni(uuid: Uuid) -> Self {
+        Self {
+            kind: IdentityType::Pni,
+            uuid,
+        }
+    }
+}
+
+impl FromStr for ServiceId {
+    type Err = InvalidIdentifier;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let (kind, uuid) = if let Some(uuid) = text.strip_prefix("PNI:") {
+            (IdentityType::Pni, uuid)
+        } else {
+            (IdentityType::Aci, text.strip_prefix("ACI:").unwrap_or(text))
+        };
+        let uuid = Uuid::try_parse(uuid).map_err(|_| InvalidIdentifier)?;
+        Ok(Self { kind, uuid })
+    }
+}
+
+impl fmt::Display for ServiceId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.kind {
+            IdentityType::Aci => write!(f, "{}", self.uuid),
+            IdentityType::Pni => write!(f, "PNI:{}", self.uuid),
+        }
+    }
+}
+
+impl Serialize for ServiceId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for ServiceId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse()
+            .map_err(|_| D::Error::custom("invalid service identifier"))
+    }
+}
+
 /// Error for a malformed identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidIdentifier;
@@ -172,7 +282,49 @@ mod tests {
         assert!(serde_json::from_str::<PhoneNumber>("\"4155550100\"").is_err());
     }
 
+    #[test]
+    fn identity_type_parse() {
+        assert_eq!("aci".parse::<IdentityType>().unwrap(), IdentityType::Aci);
+        assert_eq!("PNI".parse::<IdentityType>().unwrap(), IdentityType::Pni);
+        assert!("xyz".parse::<IdentityType>().is_err());
+        assert_eq!(
+            serde_json::to_string(&IdentityType::Pni).unwrap(),
+            "\"PNI\""
+        );
+        assert_eq!(
+            serde_json::from_str::<IdentityType>("\"ACI\"").unwrap(),
+            IdentityType::Aci
+        );
+    }
+
+    #[test]
+    fn service_id_parse() {
+        let uuid = "9d0652a3-dcc3-4d11-975f-74d61598733f";
+        let aci: ServiceId = uuid.parse().unwrap();
+        assert_eq!(aci, ServiceId::aci(uuid.parse().unwrap()));
+        assert_eq!(format!("ACI:{uuid}").parse::<ServiceId>().unwrap(), aci);
+        let pni: ServiceId = format!("PNI:{uuid}").parse().unwrap();
+        assert_eq!(pni, ServiceId::pni(uuid.parse().unwrap()));
+        assert_eq!(pni.to_string(), format!("PNI:{uuid}"));
+        assert_eq!(aci.to_string(), uuid);
+        for invalid in [
+            "",
+            "PNI:",
+            "pni:9d0652a3-dcc3-4d11-975f-74d61598733f",
+            "abc",
+        ] {
+            assert!(invalid.parse::<ServiceId>().is_err(), "{invalid}");
+        }
+    }
+
     proptest! {
+        #[test]
+        fn service_id_roundtrips(bytes in any::<[u8; 16]>(), pni in any::<bool>()) {
+            let uuid = Uuid::from_bytes(bytes);
+            let id = if pni { ServiceId::pni(uuid) } else { ServiceId::aci(uuid) };
+            prop_assert_eq!(id.to_string().parse::<ServiceId>().unwrap(), id);
+        }
+
         #[test]
         fn phone_number_roundtrips(digits in "[1-9][0-9]{6,14}") {
             let text = format!("+{digits}");
