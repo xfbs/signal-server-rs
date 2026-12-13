@@ -5,6 +5,7 @@
 
 mod accounts;
 mod auth;
+mod cdn;
 mod certificates;
 mod entities;
 mod error;
@@ -23,7 +24,9 @@ pub use error::{ApiError, ApiResult};
 use crate::config::Config;
 use crate::db::Database;
 use crate::delivery::DeliveryHub;
+use crate::files::FileStore;
 use crate::keys::ServerKeys;
+use crate::upload::UploadSigner;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Router, routing::get};
@@ -42,6 +45,27 @@ pub struct AppState {
     pub hub: DeliveryHub,
     /// Parsed server secrets.
     pub keys: Arc<ServerKeys>,
+    /// Uploaded files.
+    pub files: FileStore,
+    /// Signs upload forms.
+    pub upload_signer: UploadSigner,
+}
+
+/// Name of the directory below the data directory that holds uploaded files.
+pub const FILES_DIR: &str = "files";
+
+impl AppState {
+    /// Creates the state for serving `config` from `db`.
+    pub fn new(config: Config, db: Database) -> anyhow::Result<Self> {
+        Ok(Self {
+            db,
+            keys: Arc::new(config.secrets.parse()?),
+            files: FileStore::new(config.data_dir.join(FILES_DIR)),
+            upload_signer: UploadSigner::generate(),
+            config: Arc::new(config),
+            hub: DeliveryHub::default(),
+        })
+    }
 }
 
 /// Builds the router with all HTTP routes.
@@ -56,6 +80,7 @@ pub fn router(state: AppState) -> Router {
         .merge(multi_recipient::router())
         .merge(websocket::router())
         .merge(certificates::router())
+        .merge(cdn::router())
         .with_state(state)
 }
 
@@ -92,12 +117,7 @@ pub async fn serve_on(
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<()> {
     tracing::info!(address = %listener.local_addr()?, "listening");
-    let state = AppState {
-        db,
-        keys: Arc::new(config.secrets.parse()?),
-        config: Arc::new(config),
-        hub: DeliveryHub::default(),
-    };
+    let state = AppState::new(config, db)?;
     axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown)
         .await?;

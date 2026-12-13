@@ -13,7 +13,6 @@ use libsignal_protocol::IdentityKeyPair;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use serde_json::Value;
-use std::sync::Arc;
 use tower::ServiceExt;
 
 /// An in-process server with its own temporary data directory.
@@ -44,12 +43,7 @@ impl TestServer {
             verification,
             secrets: Secrets::generate(&mut StdRng::seed_from_u64(0)).unwrap(),
         };
-        let state = AppState {
-            db,
-            keys: Arc::new(config.secrets.parse().unwrap()),
-            config: Arc::new(config),
-            hub: crate::delivery::DeliveryHub::default(),
-        };
+        let state = AppState::new(config, db).unwrap();
         Self { state, _dir: dir }
     }
 
