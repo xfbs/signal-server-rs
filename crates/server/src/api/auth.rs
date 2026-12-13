@@ -1,5 +1,6 @@
 //! Authentication of devices in API requests.
 
+use super::websocket::ConnectionAuth;
 use super::{ApiError, AppState, now_millis};
 use crate::auth::BasicCredentials;
 use crate::db::Account;
@@ -54,6 +55,10 @@ impl FromRequestParts<AppState> for AuthenticatedDevice {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        // Requests sent over an authenticated WebSocket carry the socket's device.
+        if let Some(ConnectionAuth(device)) = parts.extensions.get::<ConnectionAuth>() {
+            return Ok(*device);
+        }
         let credentials = parts
             .headers
             .get(header::AUTHORIZATION)
@@ -90,7 +95,8 @@ impl OptionalFromRequestParts<AppState> for AuthenticatedDevice {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Option<Self>, ApiError> {
-        if !parts.headers.contains_key(header::AUTHORIZATION) {
+        let from_socket = parts.extensions.get::<ConnectionAuth>().is_some();
+        if !from_socket && !parts.headers.contains_key(header::AUTHORIZATION) {
             return Ok(None);
         }
         <Self as FromRequestParts<AppState>>::from_request_parts(parts, state)

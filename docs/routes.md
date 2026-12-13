@@ -72,8 +72,8 @@ Status is one of `todo`, `done` or `won't do`.
 | GET | `/v2/directory/auth` | `DirectoryV2Controller.getAuthToken` | won't do | CDSI needs an enclave. A simpler replacement is planned. |
 | POST | `/v1/donation/redeem-receipt` | `DonationController.redeemReceipt` | won't do | Donations are out of scope. |
 | POST | `/v1/donation/permit` | `DonationController.createPermits` | won't do | Donations are out of scope. |
-| GET | `/v1/keepalive` | `KeepAliveController.getKeepAlive` | todo |  |
-| GET | `/v1/keepalive/provisioning` | `KeepAliveController.getProvisioningKeepAlive` | todo |  |
+| GET | `/v1/keepalive` | `KeepAliveController.getKeepAlive` | done |  |
+| GET | `/v1/keepalive/provisioning` | `KeepAliveController.getProvisioningKeepAlive` | done |  |
 | GET | `/v2/keys` | `KeysController.getStatus` | done |  |
 | PUT | `/v2/keys` | `KeysController.setKeys` | done |  |
 | POST | `/v2/keys/check` | `KeysController.checkKeys` | done |  |
@@ -129,7 +129,7 @@ main socket are routed like the HTTP routes above.
 
 | Path | Status | Notes |
 |---|---|---|
-| `/v1/websocket/` | todo | Main socket, authenticated or unidentified. |
+| `/v1/websocket/` | done | Main socket, authenticated or unidentified. |
 | `/v1/websocket/provisioning/` | todo | Used by a new device while it is being linked. |
 
 ## Requests sent by the server
@@ -138,8 +138,8 @@ The server sends these requests to clients over a WebSocket.
 
 | Method | Path | Socket | Status | Notes |
 |---|---|---|---|---|
-| PUT | `/api/v1/message` | main | todo | Delivers one `Envelope`. |
-| PUT | `/api/v1/queue/empty` | main | todo | Sent once stored messages are drained. |
+| PUT | `/api/v1/message` | main | done | Delivers one `Envelope`. |
+| PUT | `/api/v1/queue/empty` | main | done | Sent once stored messages are drained. |
 | PUT | `/v1/address` | provisioning | todo | Tells the new device its provisioning address. |
 | PUT | `/v1/message` | provisioning | todo | Relays the `ProvisionMessage`. |
 

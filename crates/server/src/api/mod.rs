@@ -13,6 +13,7 @@ mod registration;
 #[cfg(test)]
 mod test_util;
 mod verification;
+mod websocket;
 
 pub use auth::AuthenticatedDevice;
 pub use error::{ApiError, ApiResult};
@@ -47,6 +48,7 @@ pub fn router(state: AppState) -> Router {
         .merge(accounts::router())
         .merge(keys::router())
         .merge(messages::router())
+        .merge(websocket::router())
         .with_state(state)
 }
 
