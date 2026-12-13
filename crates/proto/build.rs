@@ -2,7 +2,12 @@
 //! require an installed `protoc`.
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let files = ["proto/WebSocketProtocol.proto", "proto/TextSecure.proto"];
+    let files = [
+        "proto/WebSocketProtocol.proto",
+        "proto/TextSecure.proto",
+        "proto/Groups.proto",
+        "proto/StorageService.proto",
+    ];
     for file in files {
         println!("cargo:rerun-if-changed={file}");
     }

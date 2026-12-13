@@ -2,7 +2,8 @@
 //!
 //! The types are generated at build time from the reference server's protobuf
 //! definitions in the `proto` directory. The WebSocket framing types live in
-//! [`websocket`], and envelopes and certificates in [`textsecure`].
+//! [`websocket`], envelopes and certificates in [`textsecure`], and the types of
+//! the group and storage services in [`signal`].
 
 #![allow(clippy::all)]
 
@@ -14,6 +15,11 @@ pub mod websocket {
 /// Message envelopes and sealed sender certificates.
 pub mod textsecure {
     include!(concat!(env!("OUT_DIR"), "/textsecure.rs"));
+}
+
+/// Groups and encrypted storage records, as served by the storage service.
+pub mod signal {
+    include!(concat!(env!("OUT_DIR"), "/signal.rs"));
 }
 
 pub use prost::Message;
@@ -46,6 +52,23 @@ mod tests {
         let envelope = Envelope::default();
         assert!(envelope.urgent(), "urgent defaults to true");
         assert_eq!(envelope.r#type(), textsecure::envelope::Type::Unknown);
+    }
+
+    #[test]
+    fn group_roundtrip() {
+        let group = signal::Group {
+            version: 3,
+            title: vec![1, 2],
+            members: vec![signal::Member {
+                user_id: vec![9; 65],
+                role: signal::member::Role::Administrator as i32,
+                joined_at_version: 1,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let bytes = group.encode_to_vec();
+        assert_eq!(signal::Group::decode(bytes.as_slice()).unwrap(), group);
     }
 
     #[test]
