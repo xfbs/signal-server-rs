@@ -16,6 +16,14 @@ pub struct Config {
     #[serde(default = "default_listen")]
     pub listen: SocketAddr,
 
+    /// URL under which clients reach the server, without a trailing slash.
+    ///
+    /// The server tells clients where to upload attachments with absolute URLs.
+    /// Behind a reverse proxy, set this to the proxy's public address. Defaults
+    /// to plain HTTP on the listen address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_url: Option<String>,
+
     /// Directory holding the database and stored files.
     pub data_dir: PathBuf,
 
@@ -44,7 +52,23 @@ pub fn default_listen() -> SocketAddr {
 impl Config {
     /// Parses a configuration from TOML text.
     pub fn parse(text: &str) -> anyhow::Result<Self> {
-        Ok(toml::from_str(text)?)
+        let config: Self = toml::from_str(text)?;
+        if let Some(url) = &config.public_url {
+            let valid =
+                (url.starts_with("http://") || url.starts_with("https://")) && !url.ends_with('/');
+            anyhow::ensure!(
+                valid,
+                "public_url must start with http:// or https:// and not end with a slash"
+            );
+        }
+        Ok(config)
+    }
+
+    /// Returns the URL under which clients reach the server.
+    pub fn public_url(&self) -> String {
+        self.public_url
+            .clone()
+            .unwrap_or_else(|| format!("http://{}", self.listen))
     }
 
     /// Reads and parses the configuration file at `path`.
@@ -83,6 +107,7 @@ mod tests {
     fn config() -> Config {
         Config {
             listen: "[::1]:9000".parse().unwrap(),
+            public_url: Some("https://signal.example.com".into()),
             data_dir: "data".into(),
             verification: VerificationMode::Fixed {
                 code: "123456".into(),
@@ -116,6 +141,27 @@ mod tests {
         );
         let config = Config::parse(&text).unwrap();
         assert_eq!(config.listen, "0.0.0.0:443".parse().unwrap());
+    }
+
+    #[test]
+    fn public_url() {
+        let parse = |url: &str| {
+            Config::parse(&format!(
+                "public_url = \"{url}\"\ndata_dir = \"d\"\n{}",
+                secrets_toml()
+            ))
+        };
+        let config = parse("https://chat.example.com").unwrap();
+        assert_eq!(config.public_url(), "https://chat.example.com");
+        assert!(parse("chat.example.com").is_err());
+        assert!(parse("https://chat.example.com/").is_err());
+
+        let default = Config::parse(&format!(
+            "listen = \"[::1]:80\"\ndata_dir = \"d\"\n{}",
+            secrets_toml()
+        ))
+        .unwrap();
+        assert_eq!(default.public_url(), "http://[::1]:80");
     }
 
     #[test]

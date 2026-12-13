@@ -38,6 +38,7 @@ impl TestServer {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path()).await.unwrap();
         let config = Config {
+            public_url: None,
             listen: crate::config::default_listen(),
             data_dir: dir.path().to_owned(),
             verification,

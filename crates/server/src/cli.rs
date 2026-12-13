@@ -42,6 +42,11 @@ pub enum Command {
         /// Address the HTTP server listens on.
         #[arg(long, default_value_t = default_listen())]
         listen: SocketAddr,
+
+        /// URL under which clients reach the server, if it differs from the
+        /// listen address, as behind a reverse proxy.
+        #[arg(long)]
+        public_url: Option<String>,
     },
 
     /// Print the public values that clients must be configured with.
@@ -71,9 +76,14 @@ impl Cli {
                 db.close().await;
                 result
             }
-            Command::Init { data_dir, listen } => {
+            Command::Init {
+                data_dir,
+                listen,
+                public_url,
+            } => {
                 let config = Config {
                     listen,
+                    public_url,
                     data_dir,
                     verification: VerificationMode::default(),
                     secrets: Secrets::generate(&mut rand::rng())?,
@@ -122,11 +132,17 @@ mod tests {
     #[test]
     fn parses_init_defaults() {
         let cli = Cli::try_parse_from(["signal-server-rs", "init"]).unwrap();
-        let Command::Init { data_dir, listen } = cli.command else {
+        let Command::Init {
+            data_dir,
+            listen,
+            public_url,
+        } = cli.command
+        else {
             panic!("expected init");
         };
         assert_eq!(data_dir, PathBuf::from("data"));
         assert_eq!(listen, default_listen());
+        assert_eq!(public_url, None);
     }
 
     #[tokio::test]

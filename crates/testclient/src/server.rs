@@ -29,6 +29,7 @@ impl TestServer {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
         let config = Config {
+            public_url: None,
             listen: address,
             data_dir: data_dir.path().to_owned(),
             verification: VerificationMode::Fixed {
