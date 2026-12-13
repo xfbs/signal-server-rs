@@ -14,6 +14,7 @@ pub mod db;
 pub mod delivery;
 pub mod files;
 pub mod group_send;
+pub mod groups;
 pub mod identifiers;
 pub mod keys;
 pub mod linking;
