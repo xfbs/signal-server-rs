@@ -13,6 +13,7 @@ publish = false
 libsignal-protocol = { git = "https://github.com/signalapp/libsignal", tag = "v0.109.0" }
 signal-crypto = { git = "https://github.com/signalapp/libsignal", tag = "v0.109.0" }
 zkgroup = { git = "https://github.com/signalapp/libsignal", tag = "v0.109.0" }
+usernames = { git = "https://github.com/signalapp/libsignal", tag = "v0.109.0" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

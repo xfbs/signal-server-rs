@@ -2853,6 +2853,7 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "usernames",
  "uuid",
  "zkgroup",
 ]
@@ -3580,6 +3581,26 @@ dependencies = [
  "idna",
  "percent-encoding",
  "serde",
+]
+
+[[package]]
+name = "usernames"
+version = "0.1.0"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.109.0#d61274700dfd1fb67326f6d6526253c1a1e38328"
+dependencies = [
+ "curve25519-dalek",
+ "displaydoc",
+ "hkdf",
+ "hmac",
+ "log",
+ "poksho",
+ "prost",
+ "prost-build",
+ "rand 0.9.5",
+ "sha2",
+ "signal-crypto",
+ "subtle",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

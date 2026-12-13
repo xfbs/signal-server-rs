@@ -4,7 +4,7 @@
 //! parse responses without changes.
 
 use super::ApiError;
-use crate::db::{Account, AccountSettings, DeviceSettings, SignedKey};
+use crate::db::{Account, AccountSettings, ConfirmedUsername, DeviceSettings, SignedKey};
 use libsignal_protocol::{IdentityKey, PublicKey, kem};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 use std::collections::BTreeMap;
@@ -299,6 +299,15 @@ impl AccountIdentityResponse {
             storage_capable,
             entitlements: Entitlements::default(),
         }
+    }
+
+    /// Adds the account's confirmed username and username link handle.
+    pub fn with_username(mut self, username: Option<ConfirmedUsername>) -> Self {
+        if let Some(username) = username {
+            self.username_hash = Some(crate::base64::encode_url_unpadded(&username.hash));
+            self.username_link_handle = username.link_handle;
+        }
+        self
     }
 }
 

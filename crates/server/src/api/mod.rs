@@ -23,6 +23,7 @@ mod storage;
 #[cfg(test)]
 mod test_util;
 mod tus;
+mod usernames;
 mod verification;
 mod websocket;
 
@@ -114,6 +115,7 @@ pub fn router(state: AppState) -> Router {
         .merge(attachments::router())
         .merge(groups::router())
         .merge(storage::router())
+        .merge(usernames::router())
         .with_state(state)
 }
 

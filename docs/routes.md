@@ -19,13 +19,13 @@ Status is one of `todo`, `done` or `won't do`.
 | PUT | `/v1/accounts/name` | `AccountController.setName` | todo |  |
 | PUT | `/v1/accounts/attributes` | `AccountController.setAccountAttributes` | done |  |
 | GET | `/v1/accounts/whoami` | `AccountController.whoAmI` | done |  |
-| DELETE | `/v1/accounts/username_hash` | `AccountController.deleteUsernameHash` | todo | Usernames are a follow-up. |
-| PUT | `/v1/accounts/username_hash/reserve` | `AccountController.reserveUsernameHash` | todo | Usernames are a follow-up. |
-| PUT | `/v1/accounts/username_hash/confirm` | `AccountController.confirmUsernameHash` | todo | Usernames are a follow-up. |
-| GET | `/v1/accounts/username_hash/{usernameHash}` | `AccountController.lookupUsernameHash` | todo | Usernames are a follow-up. |
-| PUT | `/v1/accounts/username_link` | `AccountController.updateUsernameLink` | todo | Usernames are a follow-up. |
-| DELETE | `/v1/accounts/username_link` | `AccountController.deleteUsernameLink` | todo | Usernames are a follow-up. |
-| GET | `/v1/accounts/username_link/{uuid}` | `AccountController.lookupUsernameLink` | todo | Usernames are a follow-up. |
+| DELETE | `/v1/accounts/username_hash` | `AccountController.deleteUsernameHash` | done | No rate limits. |
+| PUT | `/v1/accounts/username_hash/reserve` | `AccountController.reserveUsernameHash` | done | No rate limits. |
+| PUT | `/v1/accounts/username_hash/confirm` | `AccountController.confirmUsernameHash` | done | No rate limits. |
+| GET | `/v1/accounts/username_hash/{usernameHash}` | `AccountController.lookupUsernameHash` | done | No rate limits. |
+| PUT | `/v1/accounts/username_link` | `AccountController.updateUsernameLink` | done | No rate limits. |
+| DELETE | `/v1/accounts/username_link` | `AccountController.deleteUsernameLink` | done | No rate limits. |
+| GET | `/v1/accounts/username_link/{uuid}` | `AccountController.lookupUsernameLink` | done | No rate limits. |
 | HEAD | `/v1/accounts/account/{identifier}` | `AccountController.accountExists` | todo |  |
 | DELETE | `/v1/accounts/me` | `AccountController.deleteAccount` | done |  |
 | PUT | `/v2/accounts/number` | `AccountControllerV2.changeNumber` | todo | Change number is a follow-up. |

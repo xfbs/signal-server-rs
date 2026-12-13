@@ -31,10 +31,10 @@ async fn whoami(
         .ok_or_else(ApiError::unauthorized)?;
     let devices = state.db.devices(auth.aci).await?;
     let storage_capable = Capability::Storage.account_has(&devices);
-    Ok(Json(AccountIdentityResponse::new(
-        &account,
-        storage_capable,
-    )))
+    let username = state.db.username(auth.aci).await?;
+    Ok(Json(
+        AccountIdentityResponse::new(&account, storage_capable).with_username(username),
+    ))
 }
 
 async fn set_attributes(
