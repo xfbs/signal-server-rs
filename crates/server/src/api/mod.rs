@@ -14,6 +14,7 @@ mod keys;
 mod messages;
 mod multi_recipient;
 mod profiles;
+mod provisioning;
 mod registration;
 #[cfg(test)]
 mod test_util;
@@ -29,6 +30,7 @@ use crate::delivery::DeliveryHub;
 use crate::files::FileStore;
 use crate::keys::ServerKeys;
 use crate::linking::LinkNotifier;
+use crate::provisioning::ProvisioningHub;
 use crate::upload::UploadSigner;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -54,6 +56,8 @@ pub struct AppState {
     pub upload_signer: UploadSigner,
     /// Devices waiting for a new device to be linked.
     pub links: LinkNotifier,
+    /// Open provisioning sockets of new devices.
+    pub provisioning: ProvisioningHub,
 }
 
 /// Name of the directory below the data directory that holds uploaded files.
@@ -70,6 +74,7 @@ impl AppState {
             config: Arc::new(config),
             hub: DeliveryHub::default(),
             links: LinkNotifier::default(),
+            provisioning: ProvisioningHub::default(),
         })
     }
 }
@@ -89,6 +94,7 @@ pub fn router(state: AppState) -> Router {
         .merge(cdn::router())
         .merge(profiles::router())
         .merge(devices::router())
+        .merge(provisioning::router())
         .with_state(state)
 }
 

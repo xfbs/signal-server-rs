@@ -32,13 +32,19 @@ const PAGE_SIZE: u32 = 100;
 /// Largest request or response body passed through the socket, in bytes.
 const MAX_BODY_SIZE: usize = 1024 * 1024;
 
+/// Path of keepalive checks on the authenticated socket.
+pub(super) const KEEPALIVE: &str = "/v1/keepalive";
+
+/// Path of keepalive checks on the provisioning socket.
+pub(super) const PROVISIONING_KEEPALIVE: &str = "/v1/keepalive/provisioning";
+
 /// Routes for WebSocket connections and keepalive checks.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/websocket/", get(upgrade))
         .route("/v1/websocket", get(upgrade))
-        .route("/v1/keepalive", get(keepalive))
-        .route("/v1/keepalive/provisioning", get(keepalive))
+        .route(KEEPALIVE, get(keepalive))
+        .route(PROVISIONING_KEEPALIVE, get(keepalive))
 }
 
 /// Answers keepalive requests that clients send over the socket.
@@ -240,20 +246,25 @@ impl Connection {
     fn send_request(&mut self, path: &str, body: Option<Vec<u8>>) -> u64 {
         let id = self.next_request_id;
         self.next_request_id += 1;
-        let message = WebSocketMessage {
-            r#type: Some(web_socket_message::Type::Request as i32),
-            request: Some(WebSocketRequestMessage {
-                verb: Some("PUT".into()),
-                path: Some(path.into()),
-                body,
-                headers: vec![format!("X-Signal-Timestamp:{}", now_millis())],
-                id: Some(id),
-            }),
-            response: None,
-        };
-        let _ = self.outgoing.send(message.encode_to_vec());
+        let _ = self.outgoing.send(put_request_frame(id, path, body));
         id
     }
+}
+
+/// Encodes a `PUT` request from the server to the client.
+pub(super) fn put_request_frame(id: u64, path: &str, body: Option<Vec<u8>>) -> Vec<u8> {
+    let message = WebSocketMessage {
+        r#type: Some(web_socket_message::Type::Request as i32),
+        request: Some(WebSocketRequestMessage {
+            verb: Some("PUT".into()),
+            path: Some(path.into()),
+            body,
+            headers: vec![format!("X-Signal-Timestamp:{}", now_millis())],
+            id: Some(id),
+        }),
+        response: None,
+    };
+    message.encode_to_vec()
 }
 
 /// Converts a request from the socket into an HTTP request for the router.
@@ -283,7 +294,7 @@ fn build_request(
 }
 
 /// Encodes a router response as a response frame.
-async fn encode_response(id: u64, response: Response) -> Vec<u8> {
+pub(super) async fn encode_response(id: u64, response: Response) -> Vec<u8> {
     let (parts, response_body) = response.into_parts();
     let body = body::to_bytes(response_body, MAX_BODY_SIZE)
         .await

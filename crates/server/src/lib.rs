@@ -17,5 +17,6 @@ pub mod group_send;
 pub mod identifiers;
 pub mod keys;
 pub mod linking;
+pub mod provisioning;
 pub mod upload;
 pub mod verification;

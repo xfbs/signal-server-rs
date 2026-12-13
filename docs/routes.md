@@ -96,7 +96,7 @@ Status is one of `todo`, `done` or `won't do`.
 | GET | `/v1/profile/{identifier}/{version}/{credentialRequest}` | `ProfileController.getProfile` | done |  |
 | GET | `/v1/profile/{identifier}` | `ProfileController.getUnversionedProfile` | done |  |
 | POST | `/v1/profile/identity_check/batch` | `ProfileController.runBatchIdentityCheck` | done | Not rate limited. |
-| PUT | `/v1/provisioning/{destination}` | `ProvisioningController.sendProvisioningMessage` | todo |  |
+| PUT | `/v1/provisioning/{destination}` | `ProvisioningController.sendProvisioningMessage` | done | Not rate limited. |
 | POST | `/v1/registration` | `RegistrationController.register` | done | Phone number and session only. Registration lock is not enforced yet. |
 | GET | `/v2/config` | `RemoteConfigController.getAll` | todo | Served from the config file. |
 | GET | `/v1/storage/auth` | `SecureStorageController.getAuth` | todo | Credentials for the storage service. |
@@ -130,7 +130,7 @@ main socket are routed like the HTTP routes above.
 | Path | Status | Notes |
 |---|---|---|
 | `/v1/websocket/` | done | Main socket, authenticated or unidentified. |
-| `/v1/websocket/provisioning/` | todo | Used by a new device while it is being linked. |
+| `/v1/websocket/provisioning/` | done | Used by a new device while it is being linked. |
 
 ## Requests sent by the server
 
@@ -140,8 +140,8 @@ The server sends these requests to clients over a WebSocket.
 |---|---|---|---|---|
 | PUT | `/api/v1/message` | main | done | Delivers one `Envelope`. |
 | PUT | `/api/v1/queue/empty` | main | done | Sent once stored messages are drained. |
-| PUT | `/v1/address` | provisioning | todo | Tells the new device its provisioning address. |
-| PUT | `/v1/message` | provisioning | todo | Relays the `ProvisionMessage`. |
+| PUT | `/v1/address` | provisioning | done | Tells the new device its provisioning address. |
+| PUT | `/v1/message` | provisioning | done | Relays the `ProvisionMessage`. |
 
 ## Routes specific to this server
 
