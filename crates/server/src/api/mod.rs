@@ -6,6 +6,7 @@
 mod accounts;
 mod attachments;
 mod auth;
+mod calling;
 mod cdn;
 mod certificates;
 mod client_ip;
@@ -144,6 +145,7 @@ pub fn router(state: AppState) -> Router {
         .merge(usernames::router())
         .merge(numbers::router())
         .merge(remote_config::router())
+        .merge(calling::router())
         .merge(registration_lock::router())
         .merge(transfer::router())
         .with_state(state)

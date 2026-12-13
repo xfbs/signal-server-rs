@@ -45,6 +45,7 @@ impl TestServer {
             client_ip_header: None,
             remote_config: Default::default(),
             rate_limits: Default::default(),
+            turn: None,
             secrets: Secrets::generate(&mut StdRng::seed_from_u64(0)).unwrap(),
         };
         let state = AppState::new(config, db).unwrap();

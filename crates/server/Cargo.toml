@@ -23,6 +23,7 @@ usernames.workspace = true
 rand = "0.9"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sha1 = "0.11.0"
 sha2 = "0.11.3"
 signal-crypto.workspace = true
 signal-proto = { version = "0.1.0", path = "../proto" }

@@ -128,6 +128,36 @@ location / {
 Then set `public_url` to the proxy's address, such as
 `https://signal.example.com`, and `client_ip_header` to `X-Forwarded-For`.
 
+## Calls
+
+Devices in a one-to-one call connect to each other directly when they can.
+When they cannot, for example because both are behind restrictive NATs, they
+relay the call through a TURN server. The server does not run one itself, but
+hands out short-lived credentials for one you run, such as coturn. Configure
+coturn with a shared secret:
+
+```
+use-auth-secret
+static-auth-secret=SECRET
+realm=turn.example.com
+```
+
+Then give the server the same secret and the TURN server's URLs:
+
+```toml
+[turn]
+secret = "SECRET"
+urls = ["turn:turn.example.com:3478", "turn:turn.example.com:3478?transport=tcp"]
+```
+
+A random secret, such as one from `openssl rand -hex 32`, works. Credentials
+are valid for a day, which `ttl` changes, for example `ttl = "12h"`. Clients
+that cannot resolve the TURN server's hostname use `urls_with_ips`, the same
+URLs with IP addresses, together with `hostname`. Without a `[turn]` section,
+clients get no relays.
+
+Group calls need a calling server, which is not available.
+
 ## Clients
 
 Signal clients have the address and keys of the Signal service built in, so

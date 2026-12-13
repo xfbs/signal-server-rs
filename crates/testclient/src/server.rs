@@ -38,6 +38,7 @@ impl TestServer {
             client_ip_header: None,
             remote_config: Default::default(),
             rate_limits: Default::default(),
+            turn: None,
             secrets: Secrets::generate(&mut rand::rng())?,
         };
         let keys = config.secrets.parse()?;

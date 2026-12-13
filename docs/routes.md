@@ -53,7 +53,7 @@ memory and adjustable in the `[rate_limits]` section of the configuration.
 | GET | `/v4/attachments/form/upload` | `AttachmentControllerV4.getAttachmentUploadForm` | done | Always hands out forms for CDN 3, served by this server under `/cdn3`. |
 | POST | `/v1/call-link/create-auth` | `CallLinkController.getCreateAuth` | todo | Needs a calling backend. |
 | PUT | `/v1/call_quality_survey` | `CallQualitySurveyController.submitCallQualitySurvey` | won't do | Accept and discard, if clients need it. |
-| GET | `/v2/calling/relays` | `CallRoutingControllerV2.getCallingRelays` | todo | Needs a TURN server. |
+| GET | `/v2/calling/relays` | `CallRoutingControllerV2.getCallingRelays` | done | Credentials for a TURN server sharing a secret with this one. |
 | GET | `/v1/certificate/delivery` | `CertificateController.getDeliveryCertificate` | done |  |
 | GET | `/v1/certificate/auth/group` | `CertificateController.getGroupAuthenticationCredentials` | done | Call link credentials use one set of parameters and ignore `v101`. |
 | PUT | `/v1/challenge` | `ChallengeController.handleChallengeResponse` | won't do | No captcha or push challenges. |
