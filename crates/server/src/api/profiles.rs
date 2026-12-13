@@ -187,6 +187,16 @@ async fn set_profile(
     }
 }
 
+/// Deletes avatar files of profiles that no longer exist. Failures are only
+/// logged, since the profiles are gone either way.
+pub(super) async fn delete_avatars(state: &AppState, avatars: &[String]) {
+    for avatar in avatars {
+        if let Err(error) = state.files.delete(avatar).await {
+            tracing::warn!(%error, avatar, "failed to delete avatar");
+        }
+    }
+}
+
 /// Generates the object name for a new avatar.
 fn new_avatar_name() -> String {
     let mut id = [0u8; 16];
@@ -677,6 +687,28 @@ mod tests {
         let (_, body) = get_with(&server, &path, &[("authorization", &alice.auth)]).await;
         assert_eq!(body["avatar"], Value::Null);
         assert_eq!(server.state.files.get(&avatar).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn avatars_are_deleted_with_their_account() {
+        let server = TestServer::new().await;
+        for reregister in [false, true] {
+            let alice = server.register_account("+14155550100").await;
+            let keys = Keys::new(&alice);
+            let (_, form) = set(&server, &alice, keys.body(true, false)).await;
+            let avatar = form["key"].as_str().unwrap();
+            server.state.files.put(avatar, b"avatar").await.unwrap();
+
+            if reregister {
+                server.register_account("+14155550100").await;
+            } else {
+                let (status, _) = server
+                    .json(Method::DELETE, "/v1/accounts/me", Some(&alice.auth), None)
+                    .await;
+                assert_eq!(status, StatusCode::NO_CONTENT);
+            }
+            assert_eq!(server.state.files.get(avatar).await.unwrap(), None);
+        }
     }
 
     #[tokio::test]

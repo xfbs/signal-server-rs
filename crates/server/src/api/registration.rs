@@ -140,9 +140,12 @@ async fn register(
         return Err(ApiError::unauthorized());
     }
 
-    let existing_devices = match state.db.account_by_number(&number).await? {
-        Some(account) => state.db.devices(account.aci).await?,
-        None => Vec::new(),
+    let (existing_devices, existing_avatars) = match state.db.account_by_number(&number).await? {
+        Some(account) => (
+            state.db.devices(account.aci).await?,
+            state.db.profile_avatars(account.aci).await?,
+        ),
+        None => (Vec::new(), Vec::new()),
     };
     if !request.skip_device_transfer && Capability::Transfer.account_has(&existing_devices) {
         return Err(ApiError::status(StatusCode::CONFLICT));
@@ -184,6 +187,7 @@ async fn register(
     };
     let (account, reregistration) = state.db.register(&registration, now_millis()).await?;
     state.db.delete_verification_session(&session.id).await?;
+    super::profiles::delete_avatars(&state, &existing_avatars).await;
     tracing::info!(aci = %account.aci, reregistration, "account registered");
 
     // As in the reference server, a re-registered account reports the storage

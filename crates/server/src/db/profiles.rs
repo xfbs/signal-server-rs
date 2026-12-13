@@ -83,6 +83,16 @@ impl Database {
                 .await?,
         )
     }
+
+    /// Lists the avatars of all profile versions of an account.
+    pub async fn profile_avatars(&self, aci: Uuid) -> anyhow::Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT avatar FROM profiles WHERE aci = ? AND avatar IS NOT NULL ORDER BY version",
+        )
+        .bind(aci.hyphenated())
+        .fetch_all(self.pool())
+        .await?)
+    }
 }
 
 #[cfg(test)]
@@ -127,6 +137,7 @@ mod tests {
         assert_eq!(db.profile(aci, "bb").await.unwrap(), Some(second));
         let account = db.account(aci).await.unwrap().unwrap();
         assert_eq!(account.current_profile_version.as_deref(), Some("bb"));
+        assert_eq!(db.profile_avatars(aci).await.unwrap(), vec!["profiles/abc"]);
 
         let mut replaced = profile("aa");
         replaced.name = None;
