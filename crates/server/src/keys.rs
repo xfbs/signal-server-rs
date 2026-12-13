@@ -1,16 +1,19 @@
 //! Long-lived server secrets.
 //!
-//! The server holds three secrets. The zkgroup server secret parameters are used
-//! to issue anonymous credentials for profiles and groups. The sealed sender trust
-//! root signs the server certificate, and the server certificate key signs the
-//! short-lived sender certificates that clients attach to sealed sender messages.
-//! Clients need the matching public values, which [`ServerKeys::public_values`]
-//! returns.
+//! The zkgroup server secret parameters are used to issue anonymous credentials
+//! for profiles and groups, and the calling parameters to issue credentials for
+//! call links. The sealed sender trust root signs the server certificate, and the
+//! server certificate key signs the short-lived sender certificates that clients
+//! attach to sealed sender messages. Clients need the matching public values,
+//! which [`ServerKeys::public_values`] returns.
 
 use anyhow::{Context, ensure};
 use libsignal_protocol::{KeyPair, PrivateKey, ServerCertificate};
 use rand::{CryptoRng, Rng};
 use serde::{Deserialize, Serialize};
+use zkgroup::generic_server_params::{
+    GenericServerSecretParams, GenericServerSecretParamsStandard,
+};
 use zkgroup::{RANDOMNESS_LEN, ServerPublicParams, ServerSecretParams};
 
 /// Key ID of the generated server certificate.
@@ -23,6 +26,10 @@ pub struct Secrets {
     /// zkgroup server secret parameters.
     #[serde(with = "crate::base64::bytes")]
     pub zkgroup: Vec<u8>,
+
+    /// zkgroup generic server secret parameters for call link credentials.
+    #[serde(with = "crate::base64::bytes")]
+    pub calling: Vec<u8>,
 
     /// Private key of the sealed sender trust root. Only needed to issue a new
     /// server certificate.
@@ -43,6 +50,8 @@ pub struct Secrets {
 pub struct ServerKeys {
     /// zkgroup server secret parameters.
     pub zkgroup: ServerSecretParams,
+    /// zkgroup generic server secret parameters for call link credentials.
+    pub calling: GenericServerSecretParams,
     /// Sealed sender trust root.
     pub trust_root: KeyPair,
     /// Sealed sender server certificate.
@@ -56,6 +65,8 @@ pub struct ServerKeys {
 pub struct PublicValues {
     /// Base64 serialized zkgroup server public parameters.
     pub zkgroup: String,
+    /// Base64 serialized zkgroup generic server public parameters for calling.
+    pub calling: String,
     /// Base64 serialized sealed sender trust root public key.
     pub trust_root: String,
 }
@@ -66,6 +77,8 @@ impl Secrets {
         let mut randomness = [0u8; RANDOMNESS_LEN];
         rng.fill_bytes(&mut randomness);
         let zkgroup = ServerSecretParams::generate(randomness);
+        rng.fill_bytes(&mut randomness);
+        let calling = GenericServerSecretParamsStandard::generate(randomness);
 
         let trust_root = KeyPair::generate(rng);
         let certificate_key = KeyPair::generate(rng);
@@ -78,6 +91,7 @@ impl Secrets {
 
         Ok(Self {
             zkgroup: zkgroup::serialize(&zkgroup),
+            calling: zkgroup::serialize(&calling),
             trust_root: trust_root.private_key.serialize(),
             server_certificate: certificate.serialized()?.to_vec(),
             server_certificate_key: certificate_key.private_key.serialize(),
@@ -88,6 +102,9 @@ impl Secrets {
     pub fn parse(&self) -> anyhow::Result<ServerKeys> {
         let zkgroup = zkgroup::deserialize::<ServerSecretParams>(&self.zkgroup)
             .context("invalid zkgroup server secret")?;
+        let calling = GenericServerSecretParams::try_from(self.calling.as_slice())
+            .ok()
+            .context("invalid calling server secret")?;
         let trust_root = KeyPair::try_from(
             PrivateKey::deserialize(&self.trust_root).context("invalid trust root key")?,
         )
@@ -108,6 +125,7 @@ impl Secrets {
 
         Ok(ServerKeys {
             zkgroup,
+            calling,
             trust_root,
             server_certificate,
             server_certificate_key,
@@ -124,6 +142,7 @@ impl std::fmt::Debug for ServerKeys {
 impl std::fmt::Display for PublicValues {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         writeln!(f, "zkgroup server public params: {}", self.zkgroup)?;
+        writeln!(f, "calling server public params: {}", self.calling)?;
         write!(f, "sealed sender trust root: {}", self.trust_root)
     }
 }
@@ -134,6 +153,7 @@ impl ServerKeys {
         let public_params: ServerPublicParams = self.zkgroup.get_public_params();
         PublicValues {
             zkgroup: crate::base64::encode(zkgroup::serialize(&public_params)),
+            calling: crate::base64::encode(zkgroup::serialize(&self.calling.get_public_params())),
             trust_root: crate::base64::encode(self.trust_root.public_key.serialize()),
         }
     }
@@ -165,6 +185,7 @@ mod tests {
         let a = Secrets::generate(&mut rng).unwrap();
         let b = Secrets::generate(&mut rng).unwrap();
         assert_ne!(a.zkgroup, b.zkgroup);
+        assert_ne!(a.calling, b.calling);
         assert_ne!(a.trust_root, b.trust_root);
     }
 
@@ -194,6 +215,13 @@ mod tests {
     }
 
     #[test]
+    fn rejects_corrupt_calling_secret() {
+        let mut a = secrets();
+        a.calling.truncate(10);
+        assert!(a.parse().is_err());
+    }
+
+    #[test]
     fn roundtrips_through_toml() {
         let secrets = secrets();
         let text = toml::to_string(&secrets).unwrap();
@@ -212,6 +240,15 @@ mod tests {
         assert_eq!(
             zkgroup::serialize(&params),
             zkgroup::serialize(&keys.zkgroup.get_public_params())
+        );
+        let calling = crate::base64::decode(&public.calling).unwrap();
+        assert_eq!(
+            calling,
+            zkgroup::serialize(&keys.calling.get_public_params())
+        );
+        assert!(
+            zkgroup::generic_server_params::GenericServerPublicParams::try_from(calling.as_slice())
+                .is_ok()
         );
     }
 }
