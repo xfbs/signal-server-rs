@@ -2,6 +2,10 @@
 
 use anyhow::{Context, bail};
 use libsignal_protocol::{
+    CiphertextMessage, CiphertextMessageType, PreKeySignalMessage, ProtocolAddress, SignalMessage,
+    message_decrypt, message_encrypt, process_prekey_bundle,
+};
+use libsignal_protocol::{
     DeviceId, GenericSignedPreKey, IdentityKey, IdentityKeyPair, InMemSignalProtocolStore, KeyPair,
     KyberPreKeyId, KyberPreKeyRecord, KyberPreKeyStore, PreKeyBundle, PreKeyId, PreKeyRecord,
     PreKeyStore, PublicKey, SignedPreKeyId, SignedPreKeyRecord, SignedPreKeyStore, Timestamp, kem,
@@ -9,7 +13,9 @@ use libsignal_protocol::{
 use rand::Rng;
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde_json::{Value, json};
+use signal_proto::textsecure::{Envelope, envelope};
 use signal_server_rs::base64;
+use std::time::SystemTime;
 use uuid::Uuid;
 
 /// Keys and protocol state of one identity (ACI or PNI) of a device.
@@ -143,6 +149,98 @@ impl Account {
     /// Username for Basic auth: the ACI, which implies the primary device.
     pub fn username(&self) -> String {
         self.aci.to_string()
+    }
+
+    /// Protocol address of this account's primary device.
+    pub fn address(&self) -> ProtocolAddress {
+        ProtocolAddress::new(
+            self.aci.to_string(),
+            DeviceId::new(1).expect("valid device ID"),
+        )
+    }
+
+    /// Starts a session with `remote` from a fetched pre-key bundle.
+    pub async fn start_session(
+        &mut self,
+        remote: &ProtocolAddress,
+        bundle: &PreKeyBundle,
+    ) -> anyhow::Result<()> {
+        let local = self.address();
+        let store = &mut self.aci_identity.store;
+        process_prekey_bundle(
+            remote,
+            &local,
+            &mut store.session_store,
+            &mut store.identity_store,
+            bundle,
+            SystemTime::now(),
+            &mut rand::rng(),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Encrypts `plaintext` for `remote` and returns a message entry for a send
+    /// request, with the envelope type that matches the ciphertext.
+    pub async fn encrypt(
+        &mut self,
+        remote: &ProtocolAddress,
+        registration_id: u32,
+        plaintext: &[u8],
+    ) -> anyhow::Result<Value> {
+        let local = self.address();
+        let store = &mut self.aci_identity.store;
+        let ciphertext = message_encrypt(
+            plaintext,
+            remote,
+            &local,
+            &mut store.session_store,
+            &mut store.identity_store,
+            SystemTime::now(),
+            &mut rand::rng(),
+        )
+        .await?;
+        let envelope_type = match ciphertext.message_type() {
+            CiphertextMessageType::PreKey => 3,
+            CiphertextMessageType::Whisper => 1,
+            other => bail!("unexpected ciphertext type {other:?}"),
+        };
+        Ok(json!({
+            "type": envelope_type,
+            "destinationDeviceId": u32::from(remote.device_id()),
+            "destinationRegistrationId": registration_id,
+            "content": base64::encode(ciphertext.serialize()),
+        }))
+    }
+
+    /// Decrypts an envelope from an identified sender.
+    pub async fn decrypt(&mut self, envelope: &Envelope) -> anyhow::Result<Vec<u8>> {
+        let source = Uuid::from_slice(envelope.source_service_id())?;
+        let device = u8::try_from(envelope.source_device())?;
+        let remote = ProtocolAddress::new(source.to_string(), DeviceId::new(device)?);
+        let ciphertext = match envelope.r#type() {
+            envelope::Type::PrekeyBundle => CiphertextMessage::PreKeySignalMessage(
+                PreKeySignalMessage::try_from(envelope.content())?,
+            ),
+            envelope::Type::Ciphertext => {
+                CiphertextMessage::SignalMessage(SignalMessage::try_from(envelope.content())?)
+            }
+            other => bail!("unexpected envelope type {other:?}"),
+        };
+        let local = self.address();
+        let store = &mut self.aci_identity.store;
+        Ok(message_decrypt(
+            &ciphertext,
+            &remote,
+            &local,
+            &mut store.session_store,
+            &mut store.identity_store,
+            &mut store.pre_key_store,
+            &store.signed_pre_key_store,
+            &mut store.kyber_pre_key_store,
+            &mut rand::rng(),
+        )
+        .await?)
     }
 }
 
@@ -299,6 +397,39 @@ impl Client {
             .iter()
             .map(|device| parse_bundle(device, identity_key))
             .collect()
+    }
+
+    /// Opens a WebSocket authenticated as the primary device of `account`.
+    pub async fn connect(&self, account: &Account) -> anyhow::Result<crate::Socket> {
+        crate::Socket::connect(
+            &self.base_url,
+            Some((&account.username(), &account.password)),
+        )
+        .await
+    }
+
+    /// Opens an unauthenticated WebSocket.
+    pub async fn connect_unauthenticated(&self) -> anyhow::Result<crate::Socket> {
+        crate::Socket::connect(&self.base_url, None).await
+    }
+
+    /// Sends a message list to `destination` (a service ID string) as `account`
+    /// and returns the status code and response body.
+    pub async fn send_messages(
+        &self,
+        account: &Account,
+        destination: &str,
+        body: &Value,
+    ) -> anyhow::Result<(StatusCode, Value)> {
+        let path = format!("/v1/messages/{destination}");
+        let response = self
+            .authenticated(account, Method::PUT, &path)
+            .json(body)
+            .send()
+            .await?;
+        let status = response.status();
+        let text = response.text().await?;
+        Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
     }
 
     /// Deletes the account.

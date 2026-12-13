@@ -7,6 +7,8 @@
 
 mod client;
 mod server;
+mod socket;
 
 pub use client::{Account, Client, Identity};
 pub use server::TestServer;
+pub use socket::{Push, Socket};
