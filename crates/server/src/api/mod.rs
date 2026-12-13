@@ -7,6 +7,7 @@ mod accounts;
 mod auth;
 mod entities;
 mod error;
+mod keys;
 mod registration;
 #[cfg(test)]
 mod test_util;
@@ -40,6 +41,7 @@ pub fn router(state: AppState) -> Router {
         .merge(verification::router())
         .merge(registration::router())
         .merge(accounts::router())
+        .merge(keys::router())
         .with_state(state)
 }
 

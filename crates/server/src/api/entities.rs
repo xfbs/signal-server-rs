@@ -132,6 +132,42 @@ pub type EcSignedPreKey = SignedPreKey<Ec>;
 /// A signed Kyber pre-key.
 pub type KemSignedPreKey = SignedPreKey<Kem>;
 
+/// An unsigned one-time EC pre-key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EcPreKey {
+    /// Key ID chosen by the client.
+    pub key_id: u32,
+    /// Serialized public key.
+    #[serde(with = "crate::base64::bytes")]
+    pub public_key: Vec<u8>,
+}
+
+impl EcPreKey {
+    /// Checks the key ID range and the key encoding.
+    pub fn is_valid(&self) -> bool {
+        self.key_id <= MAX_KEY_ID && Ec::canonical(&self.public_key).is_some()
+    }
+}
+
+impl From<EcPreKey> for crate::db::EcPreKey {
+    fn from(key: EcPreKey) -> Self {
+        Self {
+            key_id: key.key_id,
+            public_key: key.public_key,
+        }
+    }
+}
+
+impl From<crate::db::EcPreKey> for EcPreKey {
+    fn from(key: crate::db::EcPreKey) -> Self {
+        Self {
+            key_id: key.key_id,
+            public_key: key.public_key,
+        }
+    }
+}
+
 fn default_true() -> bool {
     true
 }

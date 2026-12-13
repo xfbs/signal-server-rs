@@ -8,6 +8,7 @@ use crate::verification::VerificationMode;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
+use libsignal_protocol::IdentityKeyPair;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use serde_json::Value;
@@ -113,12 +114,24 @@ pub fn basic_auth(username: &str, password: &str) -> String {
 
 /// Builds a valid registration request body with fresh keys.
 pub fn registration_body(session_id: &str) -> Value {
-    use crate::api::entities::tests::{signed_ec_key, signed_kem_key};
-    use libsignal_protocol::IdentityKeyPair;
-
     let mut rng = rand::rng();
     let aci = IdentityKeyPair::generate(&mut rng);
     let pni = IdentityKeyPair::generate(&mut rng);
+    registration_body_with_keys(session_id, &aci, &pni)
+}
+
+/// Builds a valid registration request body for the given identity keys.
+///
+/// The ACI keys use IDs 1 and 3, the PNI keys IDs 2 and 4. Registration IDs are
+/// 1 for the ACI and 2 for the PNI.
+pub fn registration_body_with_keys(
+    session_id: &str,
+    aci: &IdentityKeyPair,
+    pni: &IdentityKeyPair,
+) -> Value {
+    use crate::api::entities::tests::{signed_ec_key, signed_kem_key};
+
+    let mut rng = rand::rng();
     serde_json::json!({
         "sessionId": session_id,
         "accountAttributes": {
@@ -131,10 +144,10 @@ pub fn registration_body(session_id: &str) -> Value {
         "skipDeviceTransfer": false,
         "aciIdentityKey": crate::base64::encode(aci.identity_key().serialize()),
         "pniIdentityKey": crate::base64::encode(pni.identity_key().serialize()),
-        "aciSignedPreKey": signed_ec_key(&aci, 1, &mut rng),
-        "pniSignedPreKey": signed_ec_key(&pni, 2, &mut rng),
-        "aciPqLastResortPreKey": signed_kem_key(&aci, 3, &mut rng),
-        "pniPqLastResortPreKey": signed_kem_key(&pni, 4, &mut rng),
+        "aciSignedPreKey": signed_ec_key(aci, 1, &mut rng),
+        "pniSignedPreKey": signed_ec_key(pni, 2, &mut rng),
+        "aciPqLastResortPreKey": signed_kem_key(aci, 3, &mut rng),
+        "pniPqLastResortPreKey": signed_kem_key(pni, 4, &mut rng),
     })
 }
 
@@ -180,5 +193,47 @@ impl TestServer {
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         body
+    }
+}
+
+/// A registered account with its keys, for tests that act as the client.
+pub struct TestAccount {
+    /// ACI as a string.
+    pub aci: String,
+    /// PNI as a string.
+    pub pni: String,
+    /// Authorization header for the primary device.
+    pub auth: String,
+    /// ACI identity key pair.
+    pub aci_identity: IdentityKeyPair,
+    /// PNI identity key pair.
+    pub pni_identity: IdentityKeyPair,
+}
+
+impl TestServer {
+    /// Registers an account and keeps its identity keys.
+    pub async fn register_account(&self, number: &str) -> TestAccount {
+        let mut rng = rand::rng();
+        let aci_identity = IdentityKeyPair::generate(&mut rng);
+        let pni_identity = IdentityKeyPair::generate(&mut rng);
+        let session = self.verified_session(number).await;
+        let body = registration_body_with_keys(&session, &aci_identity, &pni_identity);
+        let (status, response) = self
+            .json(
+                Method::POST,
+                "/v1/registration",
+                Some(&basic_auth(number, "password")),
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        let aci = response["uuid"].as_str().unwrap().to_owned();
+        TestAccount {
+            auth: basic_auth(&aci, "password"),
+            aci,
+            pni: response["pni"].as_str().unwrap().to_owned(),
+            aci_identity,
+            pni_identity,
+        }
     }
 }

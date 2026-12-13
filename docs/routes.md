@@ -74,10 +74,10 @@ Status is one of `todo`, `done` or `won't do`.
 | POST | `/v1/donation/permit` | `DonationController.createPermits` | won't do | Donations are out of scope. |
 | GET | `/v1/keepalive` | `KeepAliveController.getKeepAlive` | todo |  |
 | GET | `/v1/keepalive/provisioning` | `KeepAliveController.getProvisioningKeepAlive` | todo |  |
-| GET | `/v2/keys` | `KeysController.getStatus` | todo |  |
-| PUT | `/v2/keys` | `KeysController.setKeys` | todo |  |
-| POST | `/v2/keys/check` | `KeysController.checkKeys` | todo |  |
-| GET | `/v2/keys/{identifier}/{device_id}` | `KeysController.getDeviceKeys` | todo |  |
+| GET | `/v2/keys` | `KeysController.getStatus` | done |  |
+| PUT | `/v2/keys` | `KeysController.setKeys` | done |  |
+| POST | `/v2/keys/check` | `KeysController.checkKeys` | done |  |
+| GET | `/v2/keys/{identifier}/{device_id}` | `KeysController.getDeviceKeys` | done | Group send endorsement tokens are not supported yet. |
 | POST | `/v1/key-transparency/search` | `KeyTransparencyController.search` | won't do | Key transparency is out of scope. |
 | POST | `/v1/key-transparency/monitor` | `KeyTransparencyController.monitor` | won't do | Key transparency is out of scope. |
 | GET | `/v1/key-transparency/distinguished` | `KeyTransparencyController.getDistinguishedKey` | won't do | Key transparency is out of scope. |

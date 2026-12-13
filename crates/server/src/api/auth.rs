@@ -3,7 +3,7 @@
 use super::{ApiError, AppState, now_millis};
 use crate::auth::BasicCredentials;
 use crate::identifiers::DeviceId;
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, OptionalFromRequestParts};
 use axum::http::header;
 use axum::http::request::Parts;
 use uuid::Uuid;
@@ -47,5 +47,24 @@ impl FromRequestParts<AppState> for AuthenticatedDevice {
             aci,
             device_id: device.device_id,
         })
+    }
+}
+
+/// Authentication is optional for some routes, such as fetching pre-keys, which
+/// also accept other proof of access. A missing `Authorization` header gives
+/// `None`, but wrong credentials are still rejected.
+impl OptionalFromRequestParts<AppState> for AuthenticatedDevice {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Option<Self>, ApiError> {
+        if !parts.headers.contains_key(header::AUTHORIZATION) {
+            return Ok(None);
+        }
+        <Self as FromRequestParts<AppState>>::from_request_parts(parts, state)
+            .await
+            .map(Some)
     }
 }
