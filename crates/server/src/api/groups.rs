@@ -7,6 +7,7 @@
 //! Version 1 of the routes is the same as version 2 without group send
 //! endorsements.
 
+use super::protobuf::{decode_strict, protobuf, protobuf_with};
 use super::{ApiError, ApiResult, AppState, now_millis};
 use crate::auth::BasicCredentials;
 use crate::db::GroupChangeRecord;
@@ -15,7 +16,7 @@ use crate::groups::{
 };
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -23,20 +24,21 @@ use axum::routing::get;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
+use signal_proto::Message;
 use signal_proto::signal::{
     AvatarUploadAttributes, ExternalGroupCredential, GroupChangeResponse, GroupChanges,
     GroupJoinInfo, GroupResponse, group_changes::GroupChangeState,
 };
-use signal_proto::{Message, has_unknown_fields};
-
-/// Media type of protobuf requests and responses.
-const PROTOBUF: &str = "application/x-protobuf";
 
 /// Most changes returned by one request for the change log.
 const LOG_VERSION_LIMIT: u32 = 64;
 
 /// Largest group avatar, in bytes.
 const MAX_AVATAR_SIZE: usize = 3 * 1024 * 1024;
+
+/// Largest group request body, enough for a group of the largest size with a
+/// presentation for every member.
+const MAX_REQUEST_SIZE: usize = 8 * 1024 * 1024;
 
 /// Header in which clients send the expiration of their send endorsements.
 const CACHED_SEND_ENDORSEMENTS: &str = "cached-send-endorsements";
@@ -64,7 +66,7 @@ pub fn router() -> Router<AppState> {
             .route(&format!("{base}/avatar/form"), get(avatar_form))
             .route(&format!("{base}/token"), get(token));
     }
-    router
+    router.layer(DefaultBodyLimit::max(MAX_REQUEST_SIZE))
 }
 
 /// Version of the group routes.
@@ -110,30 +112,6 @@ impl FromRequestParts<AppState> for Auth {
 
 fn now_seconds() -> u64 {
     u64::try_from(now_millis() / 1000).unwrap_or_default()
-}
-
-/// A protobuf response with status 200.
-fn protobuf(message: &impl Message) -> Response {
-    protobuf_with(StatusCode::OK, message)
-}
-
-fn protobuf_with(status: StatusCode, message: &impl Message) -> Response {
-    (
-        status,
-        [(header::CONTENT_TYPE, PROTOBUF)],
-        message.encode_to_vec(),
-    )
-        .into_response()
-}
-
-/// Decodes a protobuf request body. Bodies with fields this server does not
-/// know get 422, since the server would ignore what the client asked for.
-fn decode<M: Message + signal_proto::Name + Default>(body: &[u8]) -> ApiResult<M> {
-    let message = M::decode(body).map_err(|_| ApiError::bad_request())?;
-    if has_unknown_fields::<M>(body) {
-        return Err(ApiError::unprocessable());
-    }
-    Ok(message)
 }
 
 /// 423 Locked, for groups that were terminated.
@@ -210,7 +188,7 @@ async fn create_group(
     body: Bytes,
     version: Version,
 ) -> ApiResult<Response> {
-    let group: Group = decode(&body)?;
+    let group: Group = decode_strict(&body)?;
     let credentials = ZkCredentials::new(&state.keys.zkgroup, now_seconds());
     let now = u64::try_from(now_millis()).unwrap_or_default();
     let (group, actions) = groups::create(&user, &credentials, now, group)?;
@@ -253,7 +231,7 @@ async fn modify_group(
     body: Bytes,
     version: Version,
 ) -> ApiResult<Response> {
-    let submitted: Actions = decode(&body)?;
+    let submitted: Actions = decode_strict(&body)?;
     let group = load_group(&state, &user)
         .await?
         .ok_or_else(ApiError::bad_request)?;
@@ -551,6 +529,7 @@ async fn token(State(state): State<AppState>, Auth(user): Auth) -> ApiResult<Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::protobuf::PROTOBUF;
     use crate::api::test_util::{TestServer, basic_auth};
     use crate::groups::testing::{TestUser, randomness};
     use crate::groups::{AccessControl, AccessRequired, Role};

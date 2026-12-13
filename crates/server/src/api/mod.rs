@@ -16,6 +16,7 @@ mod keys;
 mod messages;
 mod multi_recipient;
 mod profiles;
+mod protobuf;
 mod provisioning;
 mod registration;
 mod storage;
