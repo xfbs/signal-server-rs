@@ -19,6 +19,8 @@ pub enum Event {
     NewMessages,
     /// Another connection for the same device replaced this one.
     Displaced,
+    /// The device was removed from its account.
+    Removed,
 }
 
 type Key = (Uuid, DeviceId);
@@ -73,6 +75,13 @@ impl DeliveryHub {
     pub fn notify(&self, aci: Uuid, device_id: DeviceId) {
         if let Some((_, sender)) = self.connections().get(&(aci, device_id)) {
             let _ = sender.send(Event::NewMessages);
+        }
+    }
+
+    /// Tells the device's connection, if any, that the device was removed.
+    pub fn disconnect(&self, aci: Uuid, device_id: DeviceId) {
+        if let Some((_, sender)) = self.connections().get(&(aci, device_id)) {
+            let _ = sender.send(Event::Removed);
         }
     }
 
@@ -135,6 +144,15 @@ mod tests {
         assert!(hub.is_connected(aci, DEVICE));
         hub.notify(aci, DEVICE);
         assert_eq!(second.events.try_recv(), Ok(Event::NewMessages));
+    }
+
+    #[test]
+    fn disconnect_removed_device() {
+        let hub = DeliveryHub::default();
+        let aci = Uuid::new_v4();
+        let mut presence = hub.connect(aci, DEVICE);
+        hub.disconnect(aci, DEVICE);
+        assert_eq!(presence.events.try_recv(), Ok(Event::Removed));
     }
 
     #[test]

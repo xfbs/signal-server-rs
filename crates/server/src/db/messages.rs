@@ -97,6 +97,21 @@ impl Database {
             .await?;
         Ok(result.rows_affected() > 0)
     }
+
+    /// Returns the server timestamp of the oldest message waiting for a device.
+    pub async fn oldest_pending_timestamp(
+        &self,
+        aci: Uuid,
+        device_id: DeviceId,
+    ) -> anyhow::Result<Option<i64>> {
+        Ok(sqlx::query_scalar(
+            "SELECT min(server_timestamp) FROM messages WHERE aci = ? AND device_id = ?",
+        )
+        .bind(aci.hyphenated())
+        .bind(device_id.get())
+        .fetch_one(self.pool())
+        .await?)
+    }
 }
 
 #[cfg(test)]
@@ -159,6 +174,25 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(remaining.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn oldest_pending_timestamp() {
+        let (_dir, db, aci) = registered().await;
+        let device = DeviceId::PRIMARY;
+        assert_eq!(
+            db.oldest_pending_timestamp(aci, device).await.unwrap(),
+            None
+        );
+        let mut later = message(aci, 1);
+        later.server_timestamp = 20;
+        let mut earlier = message(aci, 2);
+        earlier.server_timestamp = 10;
+        db.insert_messages(&[later, earlier]).await.unwrap();
+        assert_eq!(
+            db.oldest_pending_timestamp(aci, device).await.unwrap(),
+            Some(10)
+        );
     }
 
     #[tokio::test]

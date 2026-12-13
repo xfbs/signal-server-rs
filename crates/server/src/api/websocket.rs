@@ -135,7 +135,7 @@ impl Connection {
                             tracing::error!(error = format!("{error:#}"), "message delivery failed");
                         }
                     }
-                    Some(Event::Displaced) | None => break,
+                    Some(Event::Displaced | Event::Removed) | None => break,
                 },
             }
         }

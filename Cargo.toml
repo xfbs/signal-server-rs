@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 # Pinned to the libsignal version used by the reference server.
 libsignal-protocol = { git = "https://github.com/signalapp/libsignal", tag = "v0.109.0" }
+signal-crypto = { git = "https://github.com/signalapp/libsignal", tag = "v0.109.0" }
 zkgroup = { git = "https://github.com/signalapp/libsignal", tag = "v0.109.0" }
 
 [workspace.lints.rust]

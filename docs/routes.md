@@ -59,12 +59,12 @@ Status is one of `todo`, `done` or `won't do`.
 | PUT | `/v1/devicecheck/attest` | `DeviceCheckController.attest` | won't do | Apple DeviceCheck is out of scope. |
 | GET | `/v1/devicecheck/assert` | `DeviceCheckController.assertChallenge` | won't do | Apple DeviceCheck is out of scope. |
 | POST | `/v1/devicecheck/assert` | `DeviceCheckController.assertion` | won't do | Apple DeviceCheck is out of scope. |
-| GET | `/v1/devices` | `DeviceController.getDevices` | todo |  |
-| DELETE | `/v1/devices/{device_id}` | `DeviceController.removeDevice` | todo |  |
-| GET | `/v1/devices/provisioning/code` | `DeviceController.createDeviceToken` | todo |  |
-| PUT | `/v1/devices/link` | `DeviceController.linkDevice` | todo |  |
-| GET | `/v1/devices/wait_for_linked_device/{tokenIdentifier}` | `DeviceController.waitForLinkedDevice` | todo |  |
-| PUT | `/v1/devices/capabilities` | `DeviceController.setCapabilities` | todo |  |
+| GET | `/v1/devices` | `DeviceController.getDevices` | done |  |
+| DELETE | `/v1/devices/{device_id}` | `DeviceController.removeDevice` | done |  |
+| GET | `/v1/devices/provisioning/code` | `DeviceController.createDeviceToken` | done | Tokens are random and stored as hashes instead of being signed. Not rate limited. |
+| PUT | `/v1/devices/link` | `DeviceController.linkDevice` | done | No capability currently prevents downgrades, so that check is left out. |
+| GET | `/v1/devices/wait_for_linked_device/{tokenIdentifier}` | `DeviceController.waitForLinkedDevice` | done |  |
+| PUT | `/v1/devices/capabilities` | `DeviceController.setCapabilities` | done |  |
 | PUT | `/v1/devices/restore_account/{token}` | `DeviceController.recordRestoreAccountRequest` | todo | Device transfer. |
 | GET | `/v1/devices/restore_account/{token}` | `DeviceController.waitForDeviceTransferRequest` | todo | Device transfer. |
 | PUT | `/v1/devices/transfer_archive` | `DeviceController.recordTransferArchiveUploaded` | todo |  |
