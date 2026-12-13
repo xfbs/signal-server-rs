@@ -608,6 +608,89 @@ impl Client {
         expect_status(response.status(), StatusCode::NO_CONTENT)
     }
 
+    /// Asks for an attachment upload form for `length` bytes.
+    pub async fn attachment_form(&self, account: &Account, length: usize) -> anyhow::Result<Value> {
+        let path = format!("/v4/attachments/form/upload?uploadLength={length}");
+        expect_json(self.authenticated(account, Method::GET, &path)).await
+    }
+
+    /// Starts a tus upload of `length` bytes with an attachment upload form,
+    /// and returns the upload's location.
+    pub async fn start_upload(&self, form: &Value, length: usize) -> anyhow::Result<String> {
+        let location = form["signedUploadLocation"]
+            .as_str()
+            .context("missing upload location")?;
+        let response = self
+            .with_form_headers(self.http.post(location), form)?
+            .header("Tus-Resumable", "1.0.0")
+            .header("Upload-Length", length)
+            .send()
+            .await?;
+        expect_status(response.status(), StatusCode::CREATED)?;
+        Ok(response
+            .headers()
+            .get("location")
+            .context("missing location")?
+            .to_str()?
+            .to_owned())
+    }
+
+    /// Appends `bytes` to a tus upload at `offset`, and returns the new offset.
+    pub async fn append_upload(
+        &self,
+        form: &Value,
+        location: &str,
+        offset: usize,
+        bytes: Vec<u8>,
+    ) -> anyhow::Result<u64> {
+        let response = self
+            .with_form_headers(self.http.patch(location), form)?
+            .header("Tus-Resumable", "1.0.0")
+            .header("Upload-Offset", offset)
+            .header("Content-Type", "application/offset+octet-stream")
+            .body(bytes)
+            .send()
+            .await?;
+        expect_status(response.status(), StatusCode::NO_CONTENT)?;
+        upload_offset(&response)
+    }
+
+    /// Asks how many bytes of a tus upload the server has.
+    pub async fn upload_offset(&self, form: &Value, location: &str) -> anyhow::Result<u64> {
+        let response = self
+            .with_form_headers(self.http.head(location), form)?
+            .header("Tus-Resumable", "1.0.0")
+            .send()
+            .await?;
+        expect_status(response.status(), StatusCode::OK)?;
+        upload_offset(&response)
+    }
+
+    fn with_form_headers(
+        &self,
+        mut request: RequestBuilder,
+        form: &Value,
+    ) -> anyhow::Result<RequestBuilder> {
+        let headers = form["headers"].as_object().context("missing headers")?;
+        for (name, value) in headers {
+            request = request.header(name, value.as_str().context("header is not a string")?);
+        }
+        Ok(request)
+    }
+
+    /// Downloads an attachment from CDN 3, starting at byte `offset`.
+    pub async fn download_attachment(&self, key: &str, offset: usize) -> anyhow::Result<Vec<u8>> {
+        let mut request = self.request(Method::GET, &format!("/cdn3/attachments/{key}"));
+        if offset > 0 {
+            request = request.header("Range", format!("bytes={offset}-"));
+        }
+        let response = request.send().await?;
+        if !response.status().is_success() {
+            bail!("download failed with {}", response.status());
+        }
+        Ok(response.bytes().await?.to_vec())
+    }
+
     /// Opens an unauthenticated WebSocket.
     pub async fn connect_unauthenticated(&self) -> anyhow::Result<crate::Socket> {
         crate::Socket::connect(&self.base_url, None).await
@@ -800,6 +883,15 @@ fn parse_bundle(device: &Value, identity_key: IdentityKey) -> anyhow::Result<Pre
         decode_field(&kyber["signature"])?,
         identity_key,
     )?)
+}
+
+fn upload_offset(response: &reqwest::Response) -> anyhow::Result<u64> {
+    Ok(response
+        .headers()
+        .get("upload-offset")
+        .context("missing upload offset")?
+        .to_str()?
+        .parse()?)
 }
 
 fn parse_uuid(value: &Value) -> anyhow::Result<Uuid> {
