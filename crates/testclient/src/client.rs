@@ -120,11 +120,13 @@ impl Identity {
         Ok(json!({"preKeys": ec_keys, "pqPreKeys": kem_keys}))
     }
 
-    fn identity_key_json(&self) -> Value {
+    /// The identity key as sent in requests.
+    pub fn identity_key_json(&self) -> Value {
         json!(base64::encode(self.key_pair.identity_key().serialize()))
     }
 
-    fn signed_pre_key_json(&self) -> anyhow::Result<Value> {
+    /// The signed EC pre-key as sent in requests.
+    pub fn signed_pre_key_json(&self) -> anyhow::Result<Value> {
         Ok(json!({
             "keyId": u32::from(self.signed_pre_key.id()?),
             "publicKey": base64::encode(self.signed_pre_key.public_key()?.serialize()),
@@ -132,7 +134,8 @@ impl Identity {
         }))
     }
 
-    fn kem_last_resort_key_json(&self) -> anyhow::Result<Value> {
+    /// The Kyber last resort key as sent in requests.
+    pub fn kem_last_resort_key_json(&self) -> anyhow::Result<Value> {
         Ok(json!({
             "keyId": u32::from(self.kem_last_resort_key.id()?),
             "publicKey": base64::encode(self.kem_last_resort_key.public_key()?.serialize()),
