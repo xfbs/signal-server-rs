@@ -234,6 +234,7 @@ impl Database {
                         .execute(&mut *tx)
                         .await?;
                 }
+                super::usernames::make_username_reclaimable(&mut tx, aci, now).await?;
                 sqlx::query(
                     "UPDATE accounts SET
                         aci_identity_key = ?, pni_identity_key = ?, unidentified_access_key = ?,

@@ -12,6 +12,7 @@ mod messages;
 mod profiles;
 mod storage;
 mod uploads;
+mod usernames;
 mod verification;
 
 pub use accounts::{
@@ -25,6 +26,7 @@ pub use messages::{NewMessage, StoredMessage};
 pub use profiles::Profile;
 pub use storage::StorageWrite;
 pub use uploads::Upload;
+pub use usernames::{ConfirmError, ConfirmedUsername};
 pub use verification::VerificationSession;
 
 use sqlx::Transaction;
