@@ -89,6 +89,10 @@ async fn acknowledged_messages_are_deleted() -> anyhow::Result<()> {
     let mut socket = client.connect(&bob).await?;
     assert!(matches!(socket.next_push(200).await?, Push::Envelope(_)));
     assert_eq!(socket.next_push(200).await?, Push::QueueEmpty);
+    // The server handles frames in order, so once the keepalive is answered
+    // the acknowledgement has deleted the message.
+    let keepalive = socket.request("GET", "/v1/keepalive", &[], None).await?;
+    assert_eq!(keepalive.status(), 200);
     drop(socket);
 
     let mut socket = client.connect(&bob).await?;
