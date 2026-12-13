@@ -2,8 +2,9 @@
 
 use anyhow::{Context, bail};
 use libsignal_protocol::{
-    CiphertextMessage, CiphertextMessageType, PreKeySignalMessage, ProtocolAddress, SignalMessage,
-    message_decrypt, message_encrypt, process_prekey_bundle,
+    CiphertextMessage, CiphertextMessageType, PreKeySignalMessage, ProtocolAddress,
+    SealedSenderDecryptionResult, SenderCertificate, SignalMessage, message_decrypt,
+    message_encrypt, process_prekey_bundle, sealed_sender_decrypt, sealed_sender_encrypt,
 };
 use libsignal_protocol::{
     DeviceId, GenericSignedPreKey, IdentityKey, IdentityKeyPair, InMemSignalProtocolStore, KeyPair,
@@ -139,6 +140,8 @@ pub struct Account {
     pub number: String,
     /// Device password.
     pub password: String,
+    /// Key that lets others send sealed sender messages to this account.
+    pub access_key: [u8; 16],
     /// ACI keys and protocol state.
     pub aci_identity: Identity,
     /// PNI keys and protocol state.
@@ -211,6 +214,62 @@ impl Account {
             "destinationRegistrationId": registration_id,
             "content": base64::encode(ciphertext.serialize()),
         }))
+    }
+
+    /// Encrypts `plaintext` for `remote` as a sealed sender message and returns
+    /// a message entry for a send request.
+    pub async fn sealed_encrypt(
+        &mut self,
+        remote: &ProtocolAddress,
+        registration_id: u32,
+        certificate: &SenderCertificate,
+        plaintext: &[u8],
+    ) -> anyhow::Result<Value> {
+        let store = &mut self.aci_identity.store;
+        let ciphertext = sealed_sender_encrypt(
+            remote,
+            certificate,
+            plaintext,
+            &mut store.session_store,
+            &mut store.identity_store,
+            SystemTime::now(),
+            &mut rand::rng(),
+        )
+        .await?;
+        Ok(json!({
+            "type": envelope::Type::UnidentifiedSender as i32,
+            "destinationDeviceId": u32::from(remote.device_id()),
+            "destinationRegistrationId": registration_id,
+            "content": base64::encode(ciphertext),
+        }))
+    }
+
+    /// Decrypts a sealed sender envelope that holds a one-to-one message,
+    /// checking the sender certificate against `trust_root`.
+    pub async fn sealed_decrypt(
+        &mut self,
+        envelope: &Envelope,
+        trust_root: &PublicKey,
+    ) -> anyhow::Result<SealedSenderDecryptionResult> {
+        if envelope.r#type() != envelope::Type::UnidentifiedSender {
+            bail!("unexpected envelope type {:?}", envelope.r#type());
+        }
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?;
+        let store = &mut self.aci_identity.store;
+        Ok(sealed_sender_decrypt(
+            envelope.content(),
+            trust_root,
+            Timestamp::from_epoch_millis(u64::try_from(now.as_millis())?),
+            None,
+            self.aci.to_string(),
+            DeviceId::new(1)?,
+            &mut store.identity_store,
+            &mut store.session_store,
+            &mut store.pre_key_store,
+            &store.signed_pre_key_store,
+            &mut store.kyber_pre_key_store,
+        )
+        .await?)
     }
 
     /// Decrypts an envelope from an identified sender.
@@ -306,6 +365,7 @@ impl Client {
         let aci_identity = Identity::generate(1, 2).await?;
         let pni_identity = Identity::generate(3, 4).await?;
         let password = base64::encode(rand::random::<[u8; 18]>());
+        let access_key = rand::random::<[u8; 16]>();
         let body = json!({
             "sessionId": session_id,
             "accountAttributes": {
@@ -313,7 +373,7 @@ impl Client {
                 "registrationId": aci_identity.registration_id,
                 "pniRegistrationId": pni_identity.registration_id,
                 "capabilities": {"storage": true},
-                "unidentifiedAccessKey": base64::encode(rand::random::<[u8; 16]>()),
+                "unidentifiedAccessKey": base64::encode(access_key),
             },
             "skipDeviceTransfer": true,
             "aciIdentityKey": aci_identity.identity_key_json(),
@@ -334,6 +394,7 @@ impl Client {
             pni: parse_uuid(&response["pni"])?,
             number: number.to_owned(),
             password,
+            access_key,
             aci_identity,
             pni_identity,
         })
@@ -422,14 +483,50 @@ impl Client {
         body: &Value,
     ) -> anyhow::Result<(StatusCode, Value)> {
         let path = format!("/v1/messages/{destination}");
-        let response = self
-            .authenticated(account, Method::PUT, &path)
-            .json(body)
-            .send()
-            .await?;
-        let status = response.status();
-        let text = response.text().await?;
-        Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+        send_for_json(self.authenticated(account, Method::PUT, &path).json(body)).await
+    }
+
+    /// Fetches a sender certificate for sealed sender messages from `account`.
+    pub async fn delivery_certificate(
+        &self,
+        account: &Account,
+    ) -> anyhow::Result<SenderCertificate> {
+        let path = "/v1/certificate/delivery";
+        let body = expect_json(self.authenticated(account, Method::GET, path)).await?;
+        Ok(SenderCertificate::deserialize(&decode_field(
+            &body["certificate"],
+        )?)?)
+    }
+
+    /// Sends a sealed sender message list to `destination` (a service ID
+    /// string) without credentials, authorized by the recipient's access key.
+    pub async fn send_sealed(
+        &self,
+        destination: &str,
+        access_key: &[u8; 16],
+        body: &Value,
+    ) -> anyhow::Result<(StatusCode, Value)> {
+        let path = format!("/v1/messages/{destination}");
+        let request = self
+            .request(Method::PUT, &path)
+            .header("unidentified-access-key", base64::encode(access_key))
+            .json(body);
+        send_for_json(request).await
+    }
+
+    /// Sends a sealed sender v2 message to all of its recipients, authorized by
+    /// a group send token.
+    pub async fn send_multi_recipient(
+        &self,
+        token: &str,
+        message: Vec<u8>,
+    ) -> anyhow::Result<(StatusCode, Value)> {
+        let request = self
+            .request(Method::PUT, "/v1/messages/multi_recipient")
+            .header("content-type", "application/vnd.signal-messenger.mrm")
+            .header("group-send-token", token)
+            .body(message);
+        send_for_json(request).await
     }
 
     /// Deletes the account.
@@ -495,6 +592,15 @@ fn expect_status(actual: StatusCode, expected: StatusCode) -> anyhow::Result<()>
 }
 
 /// Sends a request and parses a successful JSON response.
+/// Sends a request and returns its status code with the JSON body, or null if
+/// the body is not JSON.
+async fn send_for_json(request: RequestBuilder) -> anyhow::Result<(StatusCode, Value)> {
+    let response = request.send().await?;
+    let status = response.status();
+    let text = response.text().await?;
+    Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+}
+
 async fn expect_json(request: RequestBuilder) -> anyhow::Result<Value> {
     let response = request.send().await?;
     let status = response.status();

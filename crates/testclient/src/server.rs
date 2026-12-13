@@ -1,8 +1,10 @@
 //! In-process server for tests.
 
+use libsignal_protocol::PublicKey;
 use signal_server_rs::config::Config;
 use signal_server_rs::db::Database;
-use signal_server_rs::keys::Secrets;
+use signal_server_rs::identifiers::ServiceId;
+use signal_server_rs::keys::{Secrets, ServerKeys};
 use signal_server_rs::verification::VerificationMode;
 use std::net::SocketAddr;
 use tokio::net::TcpListener;
@@ -13,6 +15,7 @@ use tokio::task::JoinHandle;
 pub struct TestServer {
     address: SocketAddr,
     verification_code: String,
+    keys: ServerKeys,
     shutdown: Option<oneshot::Sender<()>>,
     task: Option<JoinHandle<anyhow::Result<()>>>,
     _data_dir: tempfile::TempDir,
@@ -33,6 +36,7 @@ impl TestServer {
             },
             secrets: Secrets::generate(&mut rand::rng())?,
         };
+        let keys = config.secrets.parse()?;
         let db = Database::open(&config.data_dir).await?;
         let (shutdown, stopped) = oneshot::channel();
         let task = tokio::spawn(signal_server_rs::api::serve_on(
@@ -46,6 +50,7 @@ impl TestServer {
         Ok(Self {
             address,
             verification_code,
+            keys,
             shutdown: Some(shutdown),
             task: Some(task),
             _data_dir: data_dir,
@@ -60,6 +65,25 @@ impl TestServer {
     /// The verification code the server accepts.
     pub fn verification_code(&self) -> &str {
         &self.verification_code
+    }
+
+    /// Public key that sender certificates chain up to.
+    pub fn trust_root(&self) -> PublicKey {
+        self.keys.trust_root.public_key
+    }
+
+    /// Issues a group send token for `recipients` in a group of `members`,
+    /// standing in for the group endorsements a real server hands out.
+    pub fn group_send_token(&self, members: &[ServiceId], recipients: &[ServiceId]) -> String {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        signal_server_rs::group_send::issue_token(
+            &self.keys.zkgroup,
+            members,
+            recipients,
+            now.as_secs(),
+        )
     }
 
     /// Stops the server and waits for it to shut down.
