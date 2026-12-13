@@ -1,14 +1,14 @@
 //! Account registration (`/v1/registration`).
 
-use super::accounts::STORAGE_CAPABILITY;
 use super::entities::{
     AccountAttributes, AccountIdentityResponse, EcSignedPreKey, IdentityKeyJson, KemSignedPreKey,
 };
 use super::verification::load_session;
 use super::{ApiError, ApiResult, AppState, now_millis};
 use crate::auth::{BasicCredentials, SaltedTokenHash};
+use crate::capabilities::Capability;
 use crate::db::{DeviceKeys, Registration};
-use crate::identifiers::{DeviceId, PhoneNumber};
+use crate::identifiers::PhoneNumber;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::post;
@@ -17,9 +17,6 @@ use serde::{Deserialize, Serialize};
 
 /// Header carrying the client's user agent string.
 pub const SIGNAL_AGENT: &str = "x-signal-agent";
-
-/// Capability of a device that can transfer its data to a new device.
-const TRANSFER_CAPABILITY: &str = "transfer";
 
 /// Routes for registration.
 pub fn router() -> Router<AppState> {
@@ -143,20 +140,11 @@ async fn register(
         return Err(ApiError::unauthorized());
     }
 
-    let existing_capabilities = match state.db.account_by_number(&number).await? {
-        Some(account) => state
-            .db
-            .device(account.aci, DeviceId::PRIMARY)
-            .await?
-            .map(|device| device.settings.capabilities)
-            .unwrap_or_default(),
+    let existing_devices = match state.db.account_by_number(&number).await? {
+        Some(account) => state.db.devices(account.aci).await?,
         None => Vec::new(),
     };
-    if !request.skip_device_transfer
-        && existing_capabilities
-            .iter()
-            .any(|capability| capability == TRANSFER_CAPABILITY)
-    {
+    if !request.skip_device_transfer && Capability::Transfer.account_has(&existing_devices) {
         return Err(ApiError::status(StatusCode::CONFLICT));
     }
 
@@ -200,9 +188,7 @@ async fn register(
 
     // As in the reference server, a re-registered account reports the storage
     // capability of the device it replaced.
-    let storage_capable = existing_capabilities
-        .iter()
-        .any(|capability| capability == STORAGE_CAPABILITY);
+    let storage_capable = Capability::Storage.account_has(&existing_devices);
     Ok(Json(AccountCreationResponse {
         identity: AccountIdentityResponse::new(&account, storage_capable),
         reregistration,
@@ -213,6 +199,7 @@ async fn register(
 mod tests {
     use super::super::test_util::{TestServer, basic_auth, registration_body};
     use super::*;
+    use crate::identifiers::DeviceId;
     use axum::http::Method;
     use serde_json::{Value, json};
 

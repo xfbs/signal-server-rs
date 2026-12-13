@@ -4,13 +4,11 @@ use super::auth::AuthenticatedDevice;
 use super::entities::{AccountAttributes, AccountIdentityResponse};
 use super::registration::SIGNAL_AGENT;
 use super::{ApiError, ApiResult, AppState, now_millis};
+use crate::capabilities::Capability;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, put};
 use axum::{Json, Router};
-
-/// Capability of a device that supports the storage service.
-pub(super) const STORAGE_CAPABILITY: &str = "storage";
 
 /// Routes for account management.
 pub fn router() -> Router<AppState> {
@@ -31,13 +29,8 @@ async fn whoami(
         .account(auth.aci)
         .await?
         .ok_or_else(ApiError::unauthorized)?;
-    let storage_capable = state.db.devices(auth.aci).await?.iter().any(|device| {
-        device
-            .settings
-            .capabilities
-            .iter()
-            .any(|capability| capability == STORAGE_CAPABILITY)
-    });
+    let devices = state.db.devices(auth.aci).await?;
+    let storage_capable = Capability::Storage.account_has(&devices);
     Ok(Json(AccountIdentityResponse::new(
         &account,
         storage_capable,
