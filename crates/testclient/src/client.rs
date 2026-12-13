@@ -2,9 +2,9 @@
 
 use anyhow::{Context, bail};
 use libsignal_protocol::{
-    GenericSignedPreKey, IdentityKeyPair, InMemSignalProtocolStore, KeyPair, KyberPreKeyId,
-    KyberPreKeyRecord, KyberPreKeyStore, SignedPreKeyId, SignedPreKeyRecord, SignedPreKeyStore,
-    Timestamp, kem,
+    DeviceId, GenericSignedPreKey, IdentityKey, IdentityKeyPair, InMemSignalProtocolStore, KeyPair,
+    KyberPreKeyId, KyberPreKeyRecord, KyberPreKeyStore, PreKeyBundle, PreKeyId, PreKeyRecord,
+    PreKeyStore, PublicKey, SignedPreKeyId, SignedPreKeyRecord, SignedPreKeyStore, Timestamp, kem,
 };
 use rand::Rng;
 use reqwest::{Method, RequestBuilder, StatusCode};
@@ -64,6 +64,42 @@ impl Identity {
             signed_pre_key,
             kem_last_resort_key,
         })
+    }
+
+    /// Generates `count` one-time EC and Kyber pre-keys with IDs starting at
+    /// `first_id`, saves them in the store and returns them as an upload body.
+    pub async fn generate_one_time_keys(
+        &mut self,
+        first_id: u32,
+        count: u32,
+    ) -> anyhow::Result<Value> {
+        let mut rng = rand::rng();
+        let mut ec_keys = Vec::new();
+        let mut kem_keys = Vec::new();
+        for id in first_id..first_id + count {
+            let key_pair = KeyPair::generate(&mut rng);
+            let record = PreKeyRecord::new(PreKeyId::from(id), &key_pair);
+            self.store.save_pre_key(PreKeyId::from(id), &record).await?;
+            ec_keys.push(json!({
+                "keyId": id,
+                "publicKey": base64::encode(key_pair.public_key.serialize()),
+            }));
+
+            let record = KyberPreKeyRecord::generate(
+                kem::KeyType::Kyber1024,
+                KyberPreKeyId::from(id),
+                self.key_pair.private_key(),
+            )?;
+            self.store
+                .save_kyber_pre_key(KyberPreKeyId::from(id), &record)
+                .await?;
+            kem_keys.push(json!({
+                "keyId": id,
+                "publicKey": base64::encode(record.public_key()?.serialize()),
+                "signature": base64::encode(record.signature()?),
+            }));
+        }
+        Ok(json!({"preKeys": ec_keys, "pqPreKeys": kem_keys}))
     }
 
     fn identity_key_json(&self) -> Value {
@@ -210,6 +246,61 @@ impl Client {
         expect_json(self.authenticated(account, Method::GET, "/v1/accounts/whoami")).await
     }
 
+    /// Generates one-time pre-keys for an identity and uploads them.
+    ///
+    /// `identity` is `aci` or `pni`.
+    pub async fn upload_one_time_keys(
+        &self,
+        account: &mut Account,
+        identity: &str,
+        first_id: u32,
+        count: u32,
+    ) -> anyhow::Result<()> {
+        let keys = match identity {
+            "aci" => &mut account.aci_identity,
+            "pni" => &mut account.pni_identity,
+            _ => bail!("unknown identity {identity}"),
+        };
+        let body = keys.generate_one_time_keys(first_id, count).await?;
+        let path = format!("/v2/keys?identity={identity}");
+        let response = self
+            .authenticated(account, Method::PUT, &path)
+            .json(&body)
+            .send()
+            .await?;
+        expect_status(response.status(), StatusCode::NO_CONTENT)
+    }
+
+    /// Returns the number of one-time EC and Kyber pre-keys stored for an identity.
+    pub async fn pre_key_counts(
+        &self,
+        account: &Account,
+        identity: &str,
+    ) -> anyhow::Result<(u64, u64)> {
+        let path = format!("/v2/keys?identity={identity}");
+        let body = expect_json(self.authenticated(account, Method::GET, &path)).await?;
+        let count = |field: &str| body[field].as_u64().context("missing count");
+        Ok((count("count")?, count("pqCount")?))
+    }
+
+    /// Fetches pre-key bundles for `target` (a service ID string) and `device`
+    /// (a device ID or `*`), authenticated as `account`.
+    pub async fn fetch_pre_key_bundles(
+        &self,
+        account: &Account,
+        target: &str,
+        device: &str,
+    ) -> anyhow::Result<Vec<PreKeyBundle>> {
+        let path = format!("/v2/keys/{target}/{device}");
+        let body = expect_json(self.authenticated(account, Method::GET, &path)).await?;
+        let identity_key = IdentityKey::decode(&decode_field(&body["identityKey"])?)?;
+        let devices = body["devices"].as_array().context("missing devices")?;
+        devices
+            .iter()
+            .map(|device| parse_bundle(device, identity_key))
+            .collect()
+    }
+
     /// Deletes the account.
     pub async fn delete_account(&self, account: &Account) -> anyhow::Result<()> {
         let response = self
@@ -218,6 +309,47 @@ impl Client {
             .await?;
         expect_status(response.status(), StatusCode::NO_CONTENT)
     }
+}
+
+fn decode_field(value: &Value) -> anyhow::Result<Vec<u8>> {
+    let text = value.as_str().context("expected a base64 string")?;
+    Ok(base64::decode(text)?)
+}
+
+fn key_id(value: &Value) -> anyhow::Result<u32> {
+    let id = value["keyId"].as_u64().context("missing key ID")?;
+    Ok(u32::try_from(id)?)
+}
+
+/// Builds a libsignal pre-key bundle from one device entry of a key response.
+fn parse_bundle(device: &Value, identity_key: IdentityKey) -> anyhow::Result<PreKeyBundle> {
+    let device_id = u8::try_from(device["deviceId"].as_u64().context("missing device ID")?)?;
+    let registration_id = u32::try_from(
+        device["registrationId"]
+            .as_u64()
+            .context("missing registration ID")?,
+    )?;
+    let pre_key = match &device["preKey"] {
+        Value::Null => None,
+        key => Some((
+            PreKeyId::from(key_id(key)?),
+            PublicKey::deserialize(&decode_field(&key["publicKey"])?)?,
+        )),
+    };
+    let signed = &device["signedPreKey"];
+    let kyber = &device["pqPreKey"];
+    Ok(PreKeyBundle::new(
+        registration_id,
+        DeviceId::new(device_id)?,
+        pre_key,
+        SignedPreKeyId::from(key_id(signed)?),
+        PublicKey::deserialize(&decode_field(&signed["publicKey"])?)?,
+        decode_field(&signed["signature"])?,
+        KyberPreKeyId::from(key_id(kyber)?),
+        kem::PublicKey::deserialize(&decode_field(&kyber["publicKey"])?)?,
+        decode_field(&kyber["signature"])?,
+        identity_key,
+    )?)
 }
 
 fn parse_uuid(value: &Value) -> anyhow::Result<Uuid> {
