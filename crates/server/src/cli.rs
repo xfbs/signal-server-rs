@@ -1,10 +1,12 @@
 //! Command-line interface.
 
-use crate::api::now_millis;
+use crate::api::{FILES_DIR, now_millis};
 use crate::config::{Config, default_listen};
 use crate::db::Database;
+use crate::files::FileStore;
 use crate::keys::Secrets;
 use crate::verification::VerificationMode;
+use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -56,6 +58,39 @@ pub enum Command {
     ///
     /// Only used with the `admin` verification mode.
     VerificationCodes,
+
+    /// Inspect and delete accounts.
+    Accounts {
+        #[command(subcommand)]
+        command: AccountsCommand,
+    },
+}
+
+/// Subcommands for managing accounts.
+#[derive(Subcommand, Debug)]
+pub enum AccountsCommand {
+    /// List accounts with their ACI, phone number, number of devices,
+    /// creation date and last activity.
+    List,
+
+    /// Show an account and its devices.
+    Show {
+        /// ACI or phone number of the account.
+        account: String,
+    },
+
+    /// Delete an account with its devices, messages and profiles.
+    ///
+    /// Devices that are connected to a running server keep their open
+    /// connection until they reconnect, but can no longer act as the account.
+    Delete {
+        /// ACI or phone number of the account.
+        account: String,
+
+        /// Confirm the deletion, which cannot be undone.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 impl Cli {
@@ -106,11 +141,51 @@ impl Cli {
                 }
                 Ok(())
             }
+            Command::Accounts { command } => {
+                let config = Config::load(&self.config)?;
+                let db = Database::open(&config.data_dir).await?;
+                let result = run_accounts(&config, &db, command).await;
+                db.close().await;
+                print!("{}", result?);
+                Ok(())
+            }
             Command::PublicValues => {
                 let config = Config::load(&self.config)?;
                 println!("{}", config.secrets.parse()?.public_values());
                 Ok(())
             }
+        }
+    }
+}
+
+/// Runs an accounts subcommand and returns its output.
+async fn run_accounts(
+    config: &Config,
+    db: &Database,
+    command: AccountsCommand,
+) -> anyhow::Result<String> {
+    let find = |reference: String| async move {
+        crate::admin::find_account(db, &reference)
+            .await?
+            .with_context(|| format!("no account {reference}"))
+    };
+    match command {
+        AccountsCommand::List => crate::admin::list_accounts(db).await,
+        AccountsCommand::Show { account } => {
+            crate::admin::show_account(db, &find(account).await?).await
+        }
+        AccountsCommand::Delete { account, yes } => {
+            let account = find(account).await?;
+            if !yes {
+                bail!(
+                    "deleting {} ({}) cannot be undone, pass --yes to confirm",
+                    account.aci,
+                    account.number
+                );
+            }
+            let files = FileStore::new(config.data_dir.join(FILES_DIR));
+            crate::admin::delete_account(db, &files, &account).await?;
+            Ok(format!("deleted {} ({})\n", account.aci, account.number))
         }
     }
 }
@@ -159,5 +234,40 @@ mod tests {
 
         let cli = Cli::try_parse_from(["signal-server-rs", "-c", path_arg, "init"]).unwrap();
         assert!(cli.run().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn deletes_accounts_only_when_confirmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let path_arg = path.to_str().unwrap();
+        let data_arg = dir.path().join("data");
+        let data_arg = data_arg.to_str().unwrap();
+        let cli = |args: &[&str]| {
+            let mut all = vec!["signal-server-rs", "-c", path_arg];
+            all.extend_from_slice(args);
+            Cli::try_parse_from(all).unwrap()
+        };
+        cli(&["init", "--data-dir", data_arg]).run().await.unwrap();
+        let config = Config::load(&path).unwrap();
+        let db = Database::open(&config.data_dir).await.unwrap();
+        db.register(&crate::db::test_registration("+14155550100", "pw"), 0)
+            .await
+            .unwrap();
+
+        let run = |args: &[&str]| {
+            let Command::Accounts { command } = cli(args).command else {
+                panic!("expected accounts");
+            };
+            run_accounts(&config, &db, command)
+        };
+        assert!(run(&["accounts", "delete", "+14155550100"]).await.is_err());
+        assert_eq!(run(&["accounts", "list"]).await.unwrap().lines().count(), 1);
+        let output = run(&["accounts", "delete", "+14155550100", "--yes"])
+            .await
+            .unwrap();
+        assert!(output.starts_with("deleted "));
+        assert_eq!(run(&["accounts", "list"]).await.unwrap(), "");
+        assert!(run(&["accounts", "show", "+14155550100"]).await.is_err());
     }
 }

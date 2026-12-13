@@ -16,6 +16,8 @@ mod uploads;
 mod usernames;
 mod verification;
 
+#[cfg(test)]
+pub(crate) use accounts::tests::registration as test_registration;
 pub use accounts::{
     Account, AccountSettings, Device, DeviceKeys, DeviceSettings, Registration, SignedKey,
     start_of_day,

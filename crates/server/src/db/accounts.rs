@@ -305,6 +305,15 @@ impl Database {
             .await?)
     }
 
+    /// Lists all accounts, oldest first.
+    pub async fn accounts(&self) -> anyhow::Result<Vec<Account>> {
+        Ok(
+            sqlx::query_as("SELECT * FROM accounts ORDER BY created_at, aci")
+                .fetch_all(self.pool())
+                .await?,
+        )
+    }
+
     /// Looks up an account by its phone number.
     pub async fn account_by_number(&self, number: &PhoneNumber) -> anyhow::Result<Option<Account>> {
         Ok(sqlx::query_as("SELECT * FROM accounts WHERE number = ?")
