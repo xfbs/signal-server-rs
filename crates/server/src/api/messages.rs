@@ -26,7 +26,7 @@ use uuid::Uuid;
 pub const MAX_MESSAGE_SIZE: usize = 96 * 1024;
 
 /// Largest accepted client timestamp, in milliseconds.
-const MAX_TIMESTAMP: u64 = 86_400_000 * 100_000_000;
+pub(super) const MAX_TIMESTAMP: u64 = 86_400_000 * 100_000_000;
 
 /// Routes for sending messages.
 pub fn router() -> Router<AppState> {
@@ -96,29 +96,29 @@ struct SendMessageResponse {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct MismatchedDevicesResponse {
-    missing_devices: BTreeSet<u8>,
-    extra_devices: BTreeSet<u8>,
+pub(super) struct MismatchedDevicesResponse {
+    pub missing_devices: BTreeSet<u8>,
+    pub extra_devices: BTreeSet<u8>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct StaleDevicesResponse {
-    stale_devices: BTreeSet<u8>,
+pub(super) struct StaleDevicesResponse {
+    pub stale_devices: BTreeSet<u8>,
 }
 
 /// Device IDs that do not match the recipient's current devices.
 #[derive(Debug, Default, PartialEq, Eq)]
-struct MismatchedDevices {
-    missing: BTreeSet<u8>,
-    extra: BTreeSet<u8>,
-    stale: BTreeSet<u8>,
+pub(super) struct MismatchedDevices {
+    pub missing: BTreeSet<u8>,
+    pub extra: BTreeSet<u8>,
+    pub stale: BTreeSet<u8>,
 }
 
 impl MismatchedDevices {
     /// Compares the devices a message was encrypted for with the account's
     /// devices, leaving out `excluded`, the sending device of a sync message.
-    fn find(
+    pub fn find(
         devices: &[Device],
         kind: IdentityType,
         registration_ids: &BTreeMap<u8, u32>,

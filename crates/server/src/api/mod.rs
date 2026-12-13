@@ -10,6 +10,7 @@ mod entities;
 mod error;
 mod keys;
 mod messages;
+mod multi_recipient;
 mod registration;
 #[cfg(test)]
 mod test_util;
@@ -52,6 +53,7 @@ pub fn router(state: AppState) -> Router {
         .merge(accounts::router())
         .merge(keys::router())
         .merge(messages::router())
+        .merge(multi_recipient::router())
         .merge(websocket::router())
         .merge(certificates::router())
         .with_state(state)
