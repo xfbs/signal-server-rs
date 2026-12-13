@@ -1,0 +1,17 @@
+[package]
+name = "signal-proto"
+description = "Protobuf types of the Signal wire protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+prost = "0.14"
+
+[build-dependencies]
+prost-build = "0.14"
+protox = "0.10.0"
