@@ -17,8 +17,8 @@ Status is one of `todo`, `done` or `won't do`.
 | PUT | `/v1/accounts/registration_lock` | `AccountController.setRegistrationLock` | todo |  |
 | DELETE | `/v1/accounts/registration_lock` | `AccountController.removeRegistrationLock` | todo |  |
 | PUT | `/v1/accounts/name` | `AccountController.setName` | todo |  |
-| PUT | `/v1/accounts/attributes` | `AccountController.setAccountAttributes` | todo |  |
-| GET | `/v1/accounts/whoami` | `AccountController.whoAmI` | todo |  |
+| PUT | `/v1/accounts/attributes` | `AccountController.setAccountAttributes` | done |  |
+| GET | `/v1/accounts/whoami` | `AccountController.whoAmI` | done |  |
 | DELETE | `/v1/accounts/username_hash` | `AccountController.deleteUsernameHash` | todo | Usernames are a follow-up. |
 | PUT | `/v1/accounts/username_hash/reserve` | `AccountController.reserveUsernameHash` | todo | Usernames are a follow-up. |
 | PUT | `/v1/accounts/username_hash/confirm` | `AccountController.confirmUsernameHash` | todo | Usernames are a follow-up. |
@@ -27,7 +27,7 @@ Status is one of `todo`, `done` or `won't do`.
 | DELETE | `/v1/accounts/username_link` | `AccountController.deleteUsernameLink` | todo | Usernames are a follow-up. |
 | GET | `/v1/accounts/username_link/{uuid}` | `AccountController.lookupUsernameLink` | todo | Usernames are a follow-up. |
 | HEAD | `/v1/accounts/account/{identifier}` | `AccountController.accountExists` | todo |  |
-| DELETE | `/v1/accounts/me` | `AccountController.deleteAccount` | todo |  |
+| DELETE | `/v1/accounts/me` | `AccountController.deleteAccount` | done |  |
 | PUT | `/v2/accounts/number` | `AccountControllerV2.changeNumber` | todo | Change number is a follow-up. |
 | PUT | `/v2/accounts/phone_number_discoverability` | `AccountControllerV2.setPhoneNumberDiscoverability` | todo | Change number is a follow-up. |
 | GET | `/v2/accounts/data_report` | `AccountControllerV2.getAccountDataReport` | todo |  |

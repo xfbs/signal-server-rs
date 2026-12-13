@@ -3,6 +3,8 @@
 //! Routes follow the reference server's REST API, so that unmodified clients can
 //! talk to this server. Each submodule covers one area of the API.
 
+mod accounts;
+mod auth;
 mod entities;
 mod error;
 mod registration;
@@ -10,6 +12,7 @@ mod registration;
 mod test_util;
 mod verification;
 
+pub use auth::AuthenticatedDevice;
 pub use error::{ApiError, ApiResult};
 
 use crate::config::Config;
@@ -36,6 +39,7 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .merge(verification::router())
         .merge(registration::router())
+        .merge(accounts::router())
         .with_state(state)
 }
 

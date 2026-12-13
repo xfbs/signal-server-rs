@@ -340,6 +340,81 @@ impl Database {
         )
     }
 
+    /// Records that a device was seen on the day of `now`, if not already recorded.
+    pub async fn touch_device(
+        &self,
+        aci: Uuid,
+        device_id: DeviceId,
+        now: i64,
+    ) -> anyhow::Result<()> {
+        let today = start_of_day(now);
+        sqlx::query(
+            "UPDATE devices SET last_seen = ? WHERE aci = ? AND device_id = ? AND last_seen < ?",
+        )
+        .bind(today)
+        .bind(aci.hyphenated())
+        .bind(device_id.get())
+        .bind(today)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Updates account settings and the attributes of one of its devices.
+    ///
+    /// Registration IDs are not changed. The user agent is only replaced if a new
+    /// one is given.
+    pub async fn update_attributes(
+        &self,
+        aci: Uuid,
+        device_id: DeviceId,
+        account: &AccountSettings,
+        device: &DeviceSettings,
+        now: i64,
+    ) -> anyhow::Result<()> {
+        let mut tx = self.begin_write().await?;
+        sqlx::query(
+            "UPDATE accounts SET
+                unidentified_access_key = ?, unrestricted_unidentified_access = ?,
+                discoverable_by_phone_number = ?, registration_lock = ?
+             WHERE aci = ?",
+        )
+        .bind(&account.unidentified_access_key)
+        .bind(account.unrestricted_unidentified_access)
+        .bind(account.discoverable_by_phone_number)
+        .bind(&account.registration_lock)
+        .bind(aci.hyphenated())
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE devices SET
+                name = ?, capabilities = ?, fetches_messages = ?,
+                user_agent = coalesce(?, user_agent), last_seen = max(last_seen, ?)
+             WHERE aci = ? AND device_id = ?",
+        )
+        .bind(&device.name)
+        .bind(serde_json::to_string(&device.capabilities)?)
+        .bind(device.fetches_messages)
+        .bind(&device.user_agent)
+        .bind(start_of_day(now))
+        .bind(aci.hyphenated())
+        .bind(device_id.get())
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Deletes an account with its devices and keys. The PNI stays reserved for
+    /// the phone number.
+    pub async fn delete_account(&self, aci: Uuid) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM accounts WHERE aci = ?")
+            .bind(aci.hyphenated())
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
     /// Looks up a signed EC pre-key of a device.
     pub async fn ec_signed_pre_key(
         &self,
@@ -642,6 +717,100 @@ pub(crate) mod tests {
             .unwrap();
         assert_ne!(a.aci, b.aci);
         assert_ne!(a.pni, b.pni);
+    }
+
+    #[tokio::test]
+    async fn touch_device_updates_once_per_day() {
+        let (_dir, db) = database().await;
+        let (account, _) = db
+            .register(&registration("+14155550100", "pw"), 0)
+            .await
+            .unwrap();
+        let last_seen = async || {
+            db.device(account.aci, DeviceId::PRIMARY)
+                .await
+                .unwrap()
+                .unwrap()
+                .last_seen
+        };
+        db.touch_device(account.aci, DeviceId::PRIMARY, DAY_MS / 2)
+            .await
+            .unwrap();
+        assert_eq!(last_seen().await, 0);
+        db.touch_device(account.aci, DeviceId::PRIMARY, 3 * DAY_MS + 1)
+            .await
+            .unwrap();
+        assert_eq!(last_seen().await, 3 * DAY_MS);
+        db.touch_device(account.aci, DeviceId::PRIMARY, DAY_MS)
+            .await
+            .unwrap();
+        assert_eq!(last_seen().await, 3 * DAY_MS);
+    }
+
+    #[tokio::test]
+    async fn update_attributes_changes_settings() {
+        let (_dir, db) = database().await;
+        let registration = registration("+14155550100", "pw");
+        let (account, _) = db.register(&registration, 0).await.unwrap();
+
+        let settings = AccountSettings {
+            unidentified_access_key: None,
+            unrestricted_unidentified_access: true,
+            discoverable_by_phone_number: false,
+            registration_lock: Some("a".repeat(64)),
+        };
+        let device = DeviceSettings {
+            name: Some(vec![1, 2, 3]),
+            registration_id: 999,
+            pni_registration_id: 999,
+            capabilities: vec![],
+            fetches_messages: false,
+            user_agent: None,
+        };
+        db.update_attributes(account.aci, DeviceId::PRIMARY, &settings, &device, DAY_MS)
+            .await
+            .unwrap();
+
+        let updated = db.account(account.aci).await.unwrap().unwrap();
+        assert_eq!(updated.settings, settings);
+        let stored = db
+            .device(account.aci, DeviceId::PRIMARY)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.settings.name, Some(vec![1, 2, 3]));
+        assert!(stored.settings.capabilities.is_empty());
+        assert!(!stored.settings.fetches_messages);
+        assert_eq!(
+            stored.settings.registration_id, 1,
+            "registration ID is kept"
+        );
+        assert_eq!(
+            stored.settings.user_agent.as_deref(),
+            Some("test"),
+            "user agent is kept"
+        );
+        assert_eq!(stored.last_seen, DAY_MS);
+    }
+
+    #[tokio::test]
+    async fn delete_account_keeps_pni_reserved() {
+        let (_dir, db) = database().await;
+        let registration = registration("+14155550100", "pw");
+        let (first, _) = db.register(&registration, 0).await.unwrap();
+        db.delete_account(first.aci).await.unwrap();
+        assert_eq!(db.account(first.aci).await.unwrap(), None);
+        assert!(db.devices(first.aci).await.unwrap().is_empty());
+        let key = db
+            .ec_signed_pre_key(first.aci, DeviceId::PRIMARY, IdentityType::Aci)
+            .await
+            .unwrap();
+        assert_eq!(key, None);
+
+        let (second, reregistered) = db.register(&registration, 0).await.unwrap();
+        assert!(!reregistered);
+        assert_ne!(second.aci, first.aci);
+        assert_eq!(second.pni, first.pni);
     }
 
     #[tokio::test]

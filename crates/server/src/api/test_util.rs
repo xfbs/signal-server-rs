@@ -165,3 +165,20 @@ impl TestServer {
         id
     }
 }
+
+impl TestServer {
+    /// Registers an account and returns the registration response.
+    pub async fn register(&self, number: &str, password: &str) -> Value {
+        let session = self.verified_session(number).await;
+        let (status, body) = self
+            .json(
+                Method::POST,
+                "/v1/registration",
+                Some(&basic_auth(number, password)),
+                Some(registration_body(&session)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+}

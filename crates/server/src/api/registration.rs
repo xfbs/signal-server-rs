@@ -1,5 +1,6 @@
 //! Account registration (`/v1/registration`).
 
+use super::accounts::STORAGE_CAPABILITY;
 use super::entities::{
     AccountAttributes, AccountIdentityResponse, EcSignedPreKey, IdentityKeyJson, KemSignedPreKey,
 };
@@ -19,9 +20,6 @@ pub const SIGNAL_AGENT: &str = "x-signal-agent";
 
 /// Capability of a device that can transfer its data to a new device.
 const TRANSFER_CAPABILITY: &str = "transfer";
-
-/// Capability of a device that supports the storage service.
-const STORAGE_CAPABILITY: &str = "storage";
 
 /// Routes for registration.
 pub fn router() -> Router<AppState> {
