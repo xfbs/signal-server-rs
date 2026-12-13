@@ -66,6 +66,8 @@ macro_rules! limits {
 }
 
 limits! {
+    /// Guessing registration lock tokens, by phone number.
+    Pin = "pin", 10, Duration::from_secs(24 * 60 * 60);
     /// Registering or moving an account to a phone number, by number.
     Registration = "registration", 6, Duration::from_secs(30);
     /// Fetching pre-keys, by requesting and requested device.
@@ -191,6 +193,16 @@ impl RateLimiter {
         }
     }
 
+    /// Refills the bucket of `limit` for `key`, as after a successful
+    /// attempt.
+    pub fn reset(&self, limit: Limit, key: &str) {
+        let mut buckets = self
+            .buckets
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        buckets.remove(&(limit, key.to_owned()));
+    }
+
     /// Forgets buckets that are full again, which behave like new ones.
     pub fn prune(&self) {
         self.prune_at(Instant::now());
@@ -301,6 +313,16 @@ mod tests {
         let later = start + Duration::from_secs(10);
         limiter.check_at(Limit::Messages, "a", later).unwrap();
         assert!(limiter.check_at(Limit::Messages, "a", later).is_err());
+    }
+
+    #[test]
+    fn reset_refills_bucket() {
+        let limiter = limiter(1, Duration::from_secs(10));
+        let start = Instant::now();
+        limiter.check_at(Limit::Messages, "a", start).unwrap();
+        assert!(limiter.check_at(Limit::Messages, "a", start).is_err());
+        limiter.reset(Limit::Messages, "a");
+        limiter.check_at(Limit::Messages, "a", start).unwrap();
     }
 
     #[test]

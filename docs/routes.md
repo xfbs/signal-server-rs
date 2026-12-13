@@ -17,8 +17,8 @@ memory and adjustable in the `[rate_limits]` section of the configuration.
 | DELETE | `/v1/accounts/gcm` | `AccountController.deleteGcmRegistrationId` | todo | Needs push support. |
 | PUT | `/v1/accounts/apn` | `AccountController.setApnRegistrationId` | todo | Needs push support. |
 | DELETE | `/v1/accounts/apn` | `AccountController.deleteApnRegistrationId` | todo | Needs push support. |
-| PUT | `/v1/accounts/registration_lock` | `AccountController.setRegistrationLock` | todo |  |
-| DELETE | `/v1/accounts/registration_lock` | `AccountController.removeRegistrationLock` | todo |  |
+| PUT | `/v1/accounts/registration_lock` | `AccountController.setRegistrationLock` | done |  |
+| DELETE | `/v1/accounts/registration_lock` | `AccountController.removeRegistrationLock` | done |  |
 | PUT | `/v1/accounts/name` | `AccountController.setName` | todo |  |
 | PUT | `/v1/accounts/attributes` | `AccountController.setAccountAttributes` | done |  |
 | GET | `/v1/accounts/whoami` | `AccountController.whoAmI` | done |  |
@@ -31,7 +31,7 @@ memory and adjustable in the `[rate_limits]` section of the configuration.
 | GET | `/v1/accounts/username_link/{uuid}` | `AccountController.lookupUsernameLink` | done |  |
 | HEAD | `/v1/accounts/account/{identifier}` | `AccountController.accountExists` | done |  |
 | DELETE | `/v1/accounts/me` | `AccountController.deleteAccount` | done |  |
-| PUT | `/v2/accounts/number` | `AccountControllerV2.changeNumber` | done | Recovery passwords are not accepted and registration locks are not checked. |
+| PUT | `/v2/accounts/number` | `AccountControllerV2.changeNumber` | done | Recovery passwords are not accepted. |
 | PUT | `/v2/accounts/phone_number_discoverability` | `AccountControllerV2.setPhoneNumberDiscoverability` | done |  |
 | GET | `/v2/accounts/data_report` | `AccountControllerV2.getAccountDataReport` | todo |  |
 | PUT | `/v1/archives/backupid` | `ArchiveController.setBackupId` | won't do | Backups are out of scope. |
@@ -100,7 +100,7 @@ memory and adjustable in the `[rate_limits]` section of the configuration.
 | GET | `/v1/profile/{identifier}` | `ProfileController.getUnversionedProfile` | done |  |
 | POST | `/v1/profile/identity_check/batch` | `ProfileController.runBatchIdentityCheck` | done | Not rate limited. |
 | PUT | `/v1/provisioning/{destination}` | `ProvisioningController.sendProvisioningMessage` | done | |
-| POST | `/v1/registration` | `RegistrationController.register` | done | Phone number and session only. Registration lock is not enforced yet. |
+| POST | `/v1/registration` | `RegistrationController.register` | done | Phone number and session only. A failed registration lock check returns no secure value recovery credentials and does not lock out the existing devices. |
 | GET | `/v2/config` | `RemoteConfigController.getAll` | done | Defaults match the server limits and the config file can change them. No gradual rollouts by percentage. |
 | GET | `/v1/storage/auth` | `SecureStorageController.getAuth` | done | Credentials for the storage service routes, valid for a day. |
 | GET | `/v2/{name}/auth` | `SecureValueRecovery2Controller.getAuth` | won't do | SVR2 needs an enclave. |

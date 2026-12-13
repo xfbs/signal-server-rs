@@ -355,6 +355,23 @@ impl Database {
         Ok(())
     }
 
+    /// Sets or removes the account's registration lock.
+    pub async fn set_registration_lock(
+        &self,
+        aci: Uuid,
+        lock: Option<&SaltedTokenHash>,
+    ) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE accounts SET registration_lock = ?, registration_lock_salt = ? WHERE aci = ?",
+        )
+        .bind(lock.map(|lock| lock.hash.as_str()))
+        .bind(lock.map(|lock| lock.salt.as_str()))
+        .bind(aci.hyphenated())
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
     /// Lists all accounts, oldest first.
     pub async fn accounts(&self) -> anyhow::Result<Vec<Account>> {
         Ok(

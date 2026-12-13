@@ -130,7 +130,8 @@ async fn register(
     };
     let session = verified_session(&state, session_id, &number).await?;
 
-    let (existing_devices, existing_avatars) = match state.db.account_by_number(&number).await? {
+    let existing = state.db.account_by_number(&number).await?;
+    let (existing_devices, existing_avatars) = match &existing {
         Some(account) => (
             state.db.devices(account.aci).await?,
             state.db.profile_avatars(account.aci).await?,
@@ -139,6 +140,15 @@ async fn register(
     };
     if !request.skip_device_transfer && Capability::Transfer.account_has(&existing_devices) {
         return Err(ApiError::status(StatusCode::CONFLICT));
+    }
+    if let Some(account) = &existing {
+        super::registration_lock::verify(
+            &state,
+            account,
+            &existing_devices,
+            request.account_attributes.registration_lock.as_deref(),
+            now_millis(),
+        )?;
     }
 
     let user_agent = headers

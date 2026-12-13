@@ -16,7 +16,7 @@ use super::messages::{
     store_and_notify, validate_messages,
 };
 use super::registration::verified_session;
-use super::{ApiError, ApiResult, AppState, AuthenticatedDevice};
+use super::{ApiError, ApiResult, AppState, AuthenticatedDevice, now_millis};
 use crate::capabilities::Capability;
 use crate::db::{MismatchedDeviceIds, NumberChange, PniDeviceKeys};
 use crate::identifiers::{DeviceId, IdentityType, PhoneNumber, ServiceId};
@@ -45,6 +45,8 @@ struct ChangeNumberRequest {
     #[serde(default, with = "crate::base64::option")]
     recovery_password: Option<Vec<u8>>,
     number: String,
+    #[serde(rename = "reglock")]
+    registration_lock: Option<String>,
     pni_identity_key: IdentityKeyJson,
     device_messages: Vec<IncomingMessage>,
     device_pni_signed_prekeys: BTreeMap<u8, EcSignedPreKey>,
@@ -145,11 +147,23 @@ async fn change_number(
     } else {
         state.limit(Limit::Registration, &number)?;
         let session_id = request.session_id.as_deref().filter(|id| !id.is_empty());
-        match (session_id, &request.recovery_password) {
-            (Some(session_id), None) => Some(verified_session(&state, session_id, &number).await?),
+        let session = match (session_id, &request.recovery_password) {
+            (Some(session_id), None) => verified_session(&state, session_id, &number).await?,
             (None, Some(_)) => return Err(ApiError::forbidden()),
             _ => return Err(ApiError::bad_request()),
+        };
+        // Another account with the number may be protected by a registration lock.
+        if let Some(other) = state.db.account_by_number(&number).await? {
+            let devices = state.db.devices(other.aci).await?;
+            super::registration_lock::verify(
+                &state,
+                &other,
+                &devices,
+                request.registration_lock.as_deref(),
+                now_millis(),
+            )?;
         }
+        Some(session)
     };
 
     let devices = state.db.devices(auth.aci).await?;
@@ -349,6 +363,35 @@ mod tests {
             .json(Method::GET, "/v1/accounts/whoami", Some(&bob.auth), None)
             .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn respects_registration_lock_of_displaced_account() {
+        let server = TestServer::new().await;
+        let alice = server.register_account(ALICE).await;
+        let bob = server.register_account(BOB).await;
+        let token = "a".repeat(64);
+        let (status, _) = server
+            .json(
+                Method::PUT,
+                "/v1/accounts/registration_lock",
+                Some(&bob.auth),
+                Some(json!({"registrationLock": token})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let identity = IdentityKeyPair::generate(&mut rand::rng());
+        let mut request = body(&identity, BOB, &[1]);
+        request["sessionId"] = json!(server.verified_session(BOB).await);
+        let (status, response) = change(&server, &alice, request.clone()).await;
+        assert_eq!(status, StatusCode::LOCKED);
+        assert!(response["timeRemaining"].as_i64().unwrap() > 0);
+
+        request["reglock"] = json!(token);
+        let (status, response) = change(&server, &alice, request).await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        assert_eq!(response["pni"], bob.pni);
     }
 
     #[tokio::test]
