@@ -33,7 +33,7 @@ memory and adjustable in the `[rate_limits]` section of the configuration.
 | DELETE | `/v1/accounts/me` | `AccountController.deleteAccount` | done |  |
 | PUT | `/v2/accounts/number` | `AccountControllerV2.changeNumber` | done | Recovery passwords are not accepted. |
 | PUT | `/v2/accounts/phone_number_discoverability` | `AccountControllerV2.setPhoneNumberDiscoverability` | done |  |
-| GET | `/v2/accounts/data_report` | `AccountControllerV2.getAccountDataReport` | todo |  |
+| GET | `/v2/accounts/data_report` | `AccountControllerV2.getAccountDataReport` | done | Badges are always empty. |
 | PUT | `/v1/archives/backupid` | `ArchiveController.setBackupId` | won't do | Backups are out of scope. |
 | GET | `/v1/archives/backupid/limits` | `ArchiveController.checkLimits` | won't do | Backups are out of scope. |
 | POST | `/v1/archives/redeem-receipt` | `ArchiveController.redeemReceipt` | won't do | Backups are out of scope. |

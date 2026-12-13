@@ -5,13 +5,17 @@ use super::entities::{AccountAttributes, AccountIdentityResponse, MAX_DEVICE_NAM
 use super::registration::SIGNAL_AGENT;
 use super::{ApiError, ApiResult, AppState, ClientIp, now_millis};
 use crate::capabilities::Capability;
+use crate::dates::format_timestamp;
+use crate::db::{Account, Device};
 use crate::identifiers::{DeviceId, ServiceId};
 use crate::limits::Limit;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, head, put};
 use axum::{Json, Router};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::fmt::Write;
+use uuid::Uuid;
 
 /// Routes for account management.
 pub fn router() -> Router<AppState> {
@@ -23,6 +27,7 @@ pub fn router() -> Router<AppState> {
         .route("/v1/accounts/name", put(set_device_name))
         .route("/v1/accounts/name/", put(set_device_name))
         .route("/v1/accounts/me", delete(delete_account))
+        .route("/v2/accounts/data_report", get(data_report))
         .route("/v1/accounts/account/{identifier}", head(account_exists))
 }
 
@@ -136,6 +141,115 @@ async fn set_device_name(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A report of the data the server keeps about an account, for the user to
+/// read.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DataReport {
+    report_id: Uuid,
+    report_timestamp: String,
+    data: DataReportData,
+    /// The same report as plain text.
+    text: String,
+}
+
+#[derive(Debug, Serialize)]
+struct DataReportData {
+    account: AccountReport,
+    devices: Vec<DeviceReport>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountReport {
+    phone_number: String,
+    /// Always empty, since this server has no badges.
+    badges: Vec<serde_json::Value>,
+    allow_sealed_sender_from_anyone: bool,
+    find_account_by_phone_number: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeviceReport {
+    id: u8,
+    last_seen: String,
+    user_agent: Option<String>,
+}
+
+impl DataReport {
+    fn new(report_id: Uuid, now: i64, account: &Account, devices: &[Device]) -> Self {
+        let data = DataReportData {
+            account: AccountReport {
+                phone_number: account.number.to_string(),
+                badges: Vec::new(),
+                allow_sealed_sender_from_anyone: account.settings.unrestricted_unidentified_access,
+                find_account_by_phone_number: account.settings.discoverable_by_phone_number,
+            },
+            devices: devices
+                .iter()
+                .map(|device| DeviceReport {
+                    id: device.device_id.get(),
+                    last_seen: format_timestamp(device.last_seen),
+                    user_agent: device.settings.user_agent.clone(),
+                })
+                .collect(),
+        };
+        let report_timestamp = format_timestamp(now);
+        let text = Self::text(report_id, &report_timestamp, &data);
+        Self {
+            report_id,
+            report_timestamp,
+            data,
+            text,
+        }
+    }
+
+    /// Writes the report as plain text, laid out like the reference server's.
+    fn text(report_id: Uuid, timestamp: &str, data: &DataReportData) -> String {
+        let account = &data.account;
+        let mut text = format!("Report ID: {report_id}\nReport timestamp: {timestamp}\n");
+        text.push_str("# Account\n");
+        let _ = writeln!(text, "Phone number: {}", account.phone_number);
+        let _ = writeln!(
+            text,
+            "Find account by phone number: {}",
+            account.find_account_by_phone_number
+        );
+        let _ = writeln!(
+            text,
+            "Allow sealed sender from anyone: {}",
+            account.allow_sealed_sender_from_anyone
+        );
+        text.push_str("Badges: None\n");
+        text.push_str("\n# Devices\n");
+        for device in &data.devices {
+            let user_agent = device.user_agent.as_deref().unwrap_or("null");
+            let _ = write!(
+                text,
+                "- ID: {}\n  Last seen: {}\n  User-agent: {user_agent}\n",
+                device.id, device.last_seen
+            );
+        }
+        text
+    }
+}
+
+/// Reports the data the server keeps about the account.
+async fn data_report(
+    State(state): State<AppState>,
+    auth: AuthenticatedDevice,
+) -> ApiResult<Json<DataReport>> {
+    let account = state
+        .db
+        .account(auth.aci)
+        .await?
+        .ok_or_else(ApiError::unauthorized)?;
+    let devices = state.db.devices(auth.aci).await?;
+    let report = DataReport::new(Uuid::new_v4(), now_millis(), &account, &devices);
+    Ok(Json(report))
+}
+
 async fn delete_account(
     State(state): State<AppState>,
     auth: AuthenticatedDevice,
@@ -155,6 +269,7 @@ mod tests {
     use crate::identifiers::DeviceId;
     use axum::http::{Method, StatusCode};
     use serde_json::{Value, json};
+    use uuid::Uuid;
 
     /// Registers an account with a linked device and returns the account and
     /// the linked device's authorization header.
@@ -386,5 +501,62 @@ mod tests {
             let (status, _) = server.json(Method::HEAD, &uri, None, None).await;
             assert_eq!(status, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn data_report_text_matches_reference_layout() {
+        let server = TestServer::new().await;
+        let (account, _) = account_with_linked_device(&server).await;
+        let aci = account.aci.parse().unwrap();
+        let account = server.state.db.account(aci).await.unwrap().unwrap();
+        let mut devices = server.state.db.devices(aci).await.unwrap();
+        devices[0].last_seen = 951_782_400_000;
+        devices[0].settings.user_agent = Some("test".into());
+        devices[1].last_seen = 951_868_800_000;
+        devices[1].settings.user_agent = None;
+        let report = super::DataReport::new(Uuid::nil(), 951_830_709_999, &account, &devices);
+        assert_eq!(
+            report.text,
+            "Report ID: 00000000-0000-0000-0000-000000000000\n\
+             Report timestamp: 2000-02-29T13:25:09Z\n\
+             # Account\n\
+             Phone number: +14155550100\n\
+             Find account by phone number: true\n\
+             Allow sealed sender from anyone: false\n\
+             Badges: None\n\
+             \n\
+             # Devices\n\
+             - ID: 1\n  Last seen: 2000-02-29T00:00:00Z\n  User-agent: test\n\
+             - ID: 2\n  Last seen: 2000-03-01T00:00:00Z\n  User-agent: null\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn data_report_lists_account_and_devices() {
+        let server = TestServer::new().await;
+        let (account, _) = account_with_linked_device(&server).await;
+        let (status, body) = server
+            .json(
+                Method::GET,
+                "/v2/accounts/data_report",
+                Some(&account.auth),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body["reportId"].as_str().unwrap().parse::<Uuid>().is_ok());
+        assert!(body["reportTimestamp"].as_str().unwrap().ends_with('Z'));
+        let data = &body["data"];
+        assert_eq!(data["account"]["phoneNumber"], NUMBER);
+        assert_eq!(data["account"]["badges"], json!([]));
+        assert_eq!(data["account"]["findAccountByPhoneNumber"], true);
+        assert_eq!(data["devices"].as_array().unwrap().len(), 2);
+        assert_eq!(data["devices"][1]["id"], 2);
+        assert!(
+            body["text"]
+                .as_str()
+                .unwrap()
+                .contains("# Devices\n- ID: 1\n")
+        );
     }
 }
