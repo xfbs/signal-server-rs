@@ -8,6 +8,8 @@ use uuid::fmt::Hyphenated;
 /// A message to store for one device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewMessage {
+    /// Destination account.
+    pub aci: Uuid,
     /// Destination device.
     pub device_id: DeviceId,
     /// Server-assigned GUID.
@@ -30,8 +32,8 @@ pub struct StoredMessage {
 }
 
 impl Database {
-    /// Stores messages for devices of one account in a single transaction.
-    pub async fn insert_messages(&self, aci: Uuid, messages: &[NewMessage]) -> anyhow::Result<()> {
+    /// Stores messages in a single transaction.
+    pub async fn insert_messages(&self, messages: &[NewMessage]) -> anyhow::Result<()> {
         let mut tx = self.begin_write().await?;
         for message in messages {
             sqlx::query(
@@ -39,7 +41,7 @@ impl Database {
                  VALUES (?, ?, ?, ?, ?)",
             )
             .bind(message.guid.hyphenated())
-            .bind(aci.hyphenated())
+            .bind(message.aci.hyphenated())
             .bind(message.device_id.get())
             .bind(message.server_timestamp)
             .bind(&message.envelope)
@@ -102,8 +104,9 @@ mod tests {
     use super::*;
     use crate::db::accounts::tests::registration;
 
-    fn message(content: u8) -> NewMessage {
+    fn message(aci: Uuid, content: u8) -> NewMessage {
         NewMessage {
+            aci,
             device_id: DeviceId::PRIMARY,
             guid: Uuid::new_v4(),
             server_timestamp: 1,
@@ -124,8 +127,8 @@ mod tests {
     #[tokio::test]
     async fn insert_list_and_delete() {
         let (_dir, db, aci) = registered().await;
-        let messages = [message(1), message(2), message(3)];
-        db.insert_messages(aci, &messages).await.unwrap();
+        let messages = [message(aci, 1), message(aci, 2), message(aci, 3)];
+        db.insert_messages(&messages).await.unwrap();
 
         let stored = db
             .pending_messages(aci, DeviceId::PRIMARY, 0, 10)
@@ -161,7 +164,7 @@ mod tests {
     #[tokio::test]
     async fn messages_are_per_device() {
         let (_dir, db, aci) = registered().await;
-        db.insert_messages(aci, &[message(1)]).await.unwrap();
+        db.insert_messages(&[message(aci, 1)]).await.unwrap();
         let other = DeviceId::new(2).unwrap();
         assert!(
             db.pending_messages(aci, other, 0, 10)
@@ -179,9 +182,9 @@ mod tests {
     #[tokio::test]
     async fn insert_for_unknown_device_fails_atomically() {
         let (_dir, db, aci) = registered().await;
-        let mut bad = message(2);
+        let mut bad = message(aci, 2);
         bad.device_id = DeviceId::new(5).unwrap();
-        assert!(db.insert_messages(aci, &[message(1), bad]).await.is_err());
+        assert!(db.insert_messages(&[message(aci, 1), bad]).await.is_err());
         assert!(
             db.pending_messages(aci, DeviceId::PRIMARY, 0, 10)
                 .await
@@ -193,7 +196,7 @@ mod tests {
     #[tokio::test]
     async fn messages_are_deleted_with_devices() {
         let (_dir, db, aci) = registered().await;
-        db.insert_messages(aci, &[message(1)]).await.unwrap();
+        db.insert_messages(&[message(aci, 1)]).await.unwrap();
         // Re-registration replaces the devices, which drops their messages.
         db.register(&registration("+14155550100", "new"), 0)
             .await

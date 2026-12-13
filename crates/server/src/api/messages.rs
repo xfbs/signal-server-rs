@@ -335,13 +335,14 @@ async fn store_and_notify(
             ..Default::default()
         };
         messages.push(NewMessage {
+            aci: destination.aci,
             device_id,
             guid,
             server_timestamp: now,
             envelope: envelope.encode_to_vec(),
         });
     }
-    state.db.insert_messages(destination.aci, &messages).await?;
+    state.db.insert_messages(&messages).await?;
     for message in &messages {
         state.hub.notify(destination.aci, message.device_id);
     }
