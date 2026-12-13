@@ -4,7 +4,7 @@ use libsignal_protocol::PublicKey;
 use signal_server_rs::config::Config;
 use signal_server_rs::db::Database;
 use signal_server_rs::identifiers::ServiceId;
-use signal_server_rs::keys::{Secrets, ServerKeys};
+use signal_server_rs::keys::{PublicValues, Secrets, ServerKeys};
 use signal_server_rs::verification::VerificationMode;
 use std::net::SocketAddr;
 use tokio::net::TcpListener;
@@ -65,6 +65,11 @@ impl TestServer {
     /// The verification code the server accepts.
     pub fn verification_code(&self) -> &str {
         &self.verification_code
+    }
+
+    /// Public values that clients are configured with.
+    pub fn public_values(&self) -> PublicValues {
+        self.keys.public_values()
     }
 
     /// Public key that sender certificates chain up to.

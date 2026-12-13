@@ -18,6 +18,7 @@ use signal_proto::textsecure::{Envelope, envelope};
 use signal_server_rs::base64;
 use std::time::SystemTime;
 use uuid::Uuid;
+use zkgroup::profiles::ProfileKey;
 
 /// Keys and protocol state of one identity (ACI or PNI) of a device.
 pub struct Identity {
@@ -140,7 +141,10 @@ pub struct Account {
     pub number: String,
     /// Device password.
     pub password: String,
-    /// Key that lets others send sealed sender messages to this account.
+    /// Key with which the account encrypts its profile, shared with contacts.
+    pub profile_key: ProfileKey,
+    /// Key that lets others send sealed sender messages to this account,
+    /// derived from the profile key.
     pub access_key: [u8; 16],
     /// ACI keys and protocol state.
     pub aci_identity: Identity,
@@ -149,6 +153,14 @@ pub struct Account {
 }
 
 impl Account {
+    /// Hex encoded profile version of the current profile key.
+    pub fn profile_version(&self) -> String {
+        let version = self
+            .profile_key
+            .get_profile_key_version(libsignal_protocol::Aci::from(self.aci));
+        String::from_utf8_lossy(&version.hex_bytes()).into_owned()
+    }
+
     /// Username for Basic auth: the ACI, which implies the primary device.
     pub fn username(&self) -> String {
         self.aci.to_string()
@@ -365,7 +377,8 @@ impl Client {
         let aci_identity = Identity::generate(1, 2).await?;
         let pni_identity = Identity::generate(3, 4).await?;
         let password = base64::encode(rand::random::<[u8; 18]>());
-        let access_key = rand::random::<[u8; 16]>();
+        let profile_key = ProfileKey::generate(rand::random());
+        let access_key = profile_key.derive_access_key();
         let body = json!({
             "sessionId": session_id,
             "accountAttributes": {
@@ -394,6 +407,7 @@ impl Client {
             pni: parse_uuid(&response["pni"])?,
             number: number.to_owned(),
             password,
+            profile_key,
             access_key,
             aci_identity,
             pni_identity,
@@ -527,6 +541,89 @@ impl Client {
             .header("group-send-token", token)
             .body(message);
         send_for_json(request).await
+    }
+
+    /// Sets the account's profile for its current profile key, with placeholder
+    /// ciphertexts of the right sizes. Returns the avatar upload form if
+    /// `avatar` is set.
+    pub async fn set_profile(&self, account: &Account, avatar: bool) -> anyhow::Result<Value> {
+        let commitment = account
+            .profile_key
+            .get_commitment(libsignal_protocol::Aci::from(account.aci));
+        let body = json!({
+            "commitment": base64::encode(zkgroup::serialize(&commitment)),
+            "version": account.profile_version(),
+            "name": base64::encode([1u8; 81]),
+            "about": base64::encode([2u8; 156]),
+            "aboutEmoji": base64::encode([3u8; 60]),
+            "avatar": avatar,
+            "sameAvatar": false,
+        });
+        let response = self
+            .authenticated(account, Method::PUT, "/v1/profile")
+            .json(&body)
+            .send()
+            .await?;
+        let status = response.status();
+        let text = response.text().await?;
+        if !status.is_success() {
+            bail!("setting profile failed with {status}: {text}");
+        }
+        Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    /// Uploads a file to the CDN with a form from the server, the way clients
+    /// upload to S3.
+    pub async fn upload_with_form(&self, form: &Value, contents: Vec<u8>) -> anyhow::Result<()> {
+        let field = |name: &str| -> anyhow::Result<String> {
+            Ok(form[name]
+                .as_str()
+                .context("missing form field")?
+                .to_owned())
+        };
+        let multipart = reqwest::multipart::Form::new()
+            .text("acl", field("acl")?)
+            .text("key", field("key")?)
+            .text("policy", field("policy")?)
+            .text("Content-Type", "application/octet-stream")
+            .text("x-amz-algorithm", field("algorithm")?)
+            .text("x-amz-credential", field("credential")?)
+            .text("x-amz-date", field("date")?)
+            .text("x-amz-signature", field("signature")?)
+            .part("file", reqwest::multipart::Part::bytes(contents));
+        let response = self
+            .request(Method::POST, "/cdn0")
+            .multipart(multipart)
+            .send()
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            bail!("upload failed with {status}: {}", response.text().await?);
+        }
+        Ok(())
+    }
+
+    /// Downloads a file from the CDN.
+    pub async fn download(&self, name: &str) -> anyhow::Result<Vec<u8>> {
+        let response = self
+            .request(Method::GET, &format!("/cdn0/{name}"))
+            .send()
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            bail!("download failed with {status}");
+        }
+        Ok(response.bytes().await?.to_vec())
+    }
+
+    /// Fetches the profile at `path` without credentials, with the access key
+    /// of the profile's owner.
+    pub async fn fetch_profile(&self, path: &str, access_key: &[u8; 16]) -> anyhow::Result<Value> {
+        expect_json(
+            self.request(Method::GET, path)
+                .header("unidentified-access-key", base64::encode(access_key)),
+        )
+        .await
     }
 
     /// Deletes the account.
