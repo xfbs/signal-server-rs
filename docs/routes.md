@@ -122,6 +122,34 @@ Status is one of `todo`, `done` or `won't do`.
 | POST | `/v1/verification/session/{sessionId}/code` | `VerificationController.requestVerificationCode` | done |  |
 | PUT | `/v1/verification/session/{sessionId}/code` | `VerificationController.verifyCode` | done |  |
 
+## Storage service routes
+
+The reference implementation serves these from a separate storage service
+(`signalapp/storage-service`). This server serves them itself, so clients
+use the same URL for both. The list is generated from the storage service's
+controllers with the same script. The group routes under `/v1/groups` that
+are not listed are inherited from `/v2/groups` and served too.
+
+| Method | Path | Java handler | Status | Notes |
+|---|---|---|---|---|
+| GET | `/v2/groups` | `GroupsController.getGroup` | done |  |
+| GET | `/v2/groups/join/{inviteLinkPassword}` | `GroupsController.getGroupJoinInfo` | done |  |
+| GET | `/v2/groups/joined_at_version` | `GroupsController.getJoinedAtVersion` | done |  |
+| GET | `/v2/groups/logs/{fromVersion}` | `GroupsController.getGroupLogs` | done |  |
+| GET | `/v2/groups/avatar/form` | `GroupsController.getAvatarUploadForm` | done | Hands out a form for `POST /cdn0`. |
+| PUT | `/v2/groups` | `GroupsController.createGroup` | done |  |
+| PATCH | `/v2/groups` | `GroupsController.modifyGroup` | done |  |
+| GET | `/v2/groups/token` | `GroupsController.getToken` | done | The token key is derived from the zkgroup secret, so no calling server can check it yet. |
+| GET | `/v1/groups` | `GroupsV1Controller.getGroup` | done |  |
+| GET | `/v1/groups/logs/{fromVersion}` | `GroupsV1Controller.getGroupLogs` | done |  |
+| PUT | `/v1/groups` | `GroupsV1Controller.createGroup` | done |  |
+| PATCH | `/v1/groups` | `GroupsV1Controller.modifyGroup` | done |  |
+| GET | `/v1/storage/manifest` | `StorageController.getManifest` | todo |  |
+| GET | `/v1/storage/manifest/version/{version}` | `StorageController.getManifest` | todo |  |
+| PUT | `/v1/storage` | `StorageController.write` | todo |  |
+| PUT | `/v1/storage/read` | `StorageController.read` | todo |  |
+| DELETE | `/v1/storage` | `StorageController.delete` | todo |  |
+
 ## WebSocket endpoints
 
 Clients upgrade these paths to a WebSocket. Requests from the client on the
@@ -148,8 +176,8 @@ The server sends these requests to clients over a WebSocket.
 | Method | Path | Status | Notes |
 |---|---|---|---|
 | GET | `/health` | done | Health check, fails if the database does not answer. |
-| POST | `/cdn0` | done | Accepts avatar uploads with a form signed by `PUT /v1/profile`. Stands in for the CDN that clients upload to. |
-| GET | `/cdn0/{name}` | done | Serves uploaded files, such as `profiles/{id}` avatars. |
+| POST | `/cdn0` | done | Accepts avatar uploads with a form signed by `PUT /v1/profile` or `GET /v2/groups/avatar/form`. Stands in for the CDN that clients upload to. |
+| GET | `/cdn0/{name}` | done | Serves uploaded files, such as `profiles/{id}` and `groups/{groupId}/{id}` avatars. |
 | OPTIONS | `/cdn3/attachments` | done | Lists the supported tus extensions. |
 | POST | `/cdn3/attachments` | done | Starts a tus upload of an attachment, authorized by the bearer token of an upload form. Supports creation with data and deferred lengths. |
 | HEAD | `/cdn3/attachments/{key}` | done | Reports the offset of an upload, or the size of a finished attachment when sent without a token. |

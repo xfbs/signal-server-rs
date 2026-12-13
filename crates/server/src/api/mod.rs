@@ -11,6 +11,7 @@ mod certificates;
 mod devices;
 mod entities;
 mod error;
+mod groups;
 mod keys;
 mod messages;
 mod multi_recipient;
@@ -102,6 +103,7 @@ pub fn router(state: AppState) -> Router {
         .merge(provisioning::router())
         .merge(tus::router())
         .merge(attachments::router())
+        .merge(groups::router())
         .with_state(state)
 }
 

@@ -22,7 +22,7 @@ pub mod signal {
     include!(concat!(env!("OUT_DIR"), "/signal.rs"));
 }
 
-pub use prost::Message;
+pub use prost::{Message, Name};
 
 mod unknown;
 pub use unknown::has_unknown_fields;

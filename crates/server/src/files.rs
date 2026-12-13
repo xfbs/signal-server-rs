@@ -57,11 +57,11 @@ impl Drop for WriteLock {
     }
 }
 
-/// Checks that `name` is a valid object name: one or two segments separated by
-/// a slash, each made of letters, digits, `-`, `_` and `=`.
+/// Checks that `name` is a valid object name: one to three segments separated
+/// by a slash, each made of letters, digits, `-`, `_` and `=`.
 pub fn is_valid_name(name: &str) -> bool {
     let segments: Vec<&str> = name.split('/').collect();
-    (1..=2).contains(&segments.len())
+    (1..=3).contains(&segments.len())
         && segments.iter().all(|segment| {
             !segment.is_empty()
                 && segment.len() <= MAX_SEGMENT_LENGTH
@@ -200,11 +200,11 @@ mod tests {
 
     #[test]
     fn object_names() {
-        for valid in ["profiles/abc-_=", "a", "A1/b2"] {
+        for valid in ["profiles/abc-_=", "a", "A1/b2", "groups/a/b"] {
             assert!(is_valid_name(valid), "{valid}");
         }
         for invalid in [
-            "", "/", "a/", "/a", "a/b/c", "..", "a/..", "a b", "a\\b", "ä",
+            "", "/", "a/", "/a", "a/b/c/d", "a//b", "..", "a/..", "a b", "a\\b", "ä",
         ] {
             assert!(!is_valid_name(invalid), "{invalid}");
         }
