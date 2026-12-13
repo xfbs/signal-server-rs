@@ -327,6 +327,7 @@ async fn store_and_notify(
             client_timestamp: Some(client_timestamp),
             content: Some(message.content.clone()),
             server_timestamp: Some(u64::try_from(now)?),
+            ephemeral: Some(request.online),
             urgent: Some(request.urgent.unwrap_or(true)),
             story: story.then_some(true),
             source_service_id,
@@ -669,7 +670,9 @@ mod tests {
         let bob_aci = bob.aci.parse().unwrap();
         let mut presence = server.state.hub.connect(bob_aci, DeviceId::PRIMARY);
         send(&server, &bob.aci, Some(&alice.auth), None, online).await;
-        assert_eq!(stored_envelopes(&server, &bob).await.len(), 1);
+        let envelopes = stored_envelopes(&server, &bob).await;
+        assert_eq!(envelopes.len(), 1);
+        assert!(envelopes[0].ephemeral());
         assert_eq!(
             presence.events.try_recv(),
             Ok(crate::delivery::Event::NewMessages)

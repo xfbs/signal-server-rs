@@ -363,6 +363,7 @@ mod tests {
             assert_eq!(envelope.source_service_id, None);
             assert!(envelope.urgent());
             assert!(!envelope.story());
+            assert!(!envelope.ephemeral());
         }
     }
 
