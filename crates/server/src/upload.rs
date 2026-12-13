@@ -3,11 +3,11 @@
 //! Clients upload some files, such as avatars, with a form that the server
 //! hands out beforehand, like a pre-signed form for S3. The form names the
 //! object to write and the largest allowed size. The server signs it with a key
-//! that only lives as long as the process, so a form only works on the server
-//! that issued it, and only until it expires.
+//! derived from its secrets, so a form only works on the server that issued
+//! it, and only until it expires.
 
+use hkdf::Hkdf;
 use hmac::{Hmac, KeyInit, Mac};
-use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
@@ -44,9 +44,24 @@ pub struct UploadSigner {
     key: [u8; 32],
 }
 
+/// HKDF info for deriving the signing key from a server secret.
+const KEY_INFO: &[u8] = b"signal-server-rs upload signing key";
+
 impl UploadSigner {
+    /// Creates a signer whose key is derived from `secret`, so that forms stay
+    /// valid when the server restarts.
+    pub fn derive(secret: &[u8]) -> Self {
+        let mut key = [0u8; 32];
+        Hkdf::<Sha256>::new(None, secret)
+            .expand(KEY_INFO, &mut key)
+            .expect("32 bytes is a valid HKDF output length");
+        Self { key }
+    }
+
     /// Creates a signer with a fresh random key.
+    #[cfg(test)]
     pub fn generate() -> Self {
+        use rand::RngCore;
         let mut key = [0u8; 32];
         rand::rng().fill_bytes(&mut key);
         Self { key }
@@ -107,6 +122,23 @@ mod tests {
                 expiration: NOW + FORM_LIFETIME,
                 max_size: 100
             }
+        );
+    }
+
+    #[test]
+    fn derived_signers_agree() {
+        let signed = UploadSigner::derive(b"secret").sign("profiles/a", 100, NOW);
+        let again = UploadSigner::derive(b"secret");
+        assert!(
+            again
+                .verify(&signed.policy, &signed.signature, NOW)
+                .is_some()
+        );
+        let other = UploadSigner::derive(b"other");
+        assert!(
+            other
+                .verify(&signed.policy, &signed.signature, NOW)
+                .is_none()
         );
     }
 

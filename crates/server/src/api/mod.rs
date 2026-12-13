@@ -68,9 +68,9 @@ impl AppState {
     pub fn new(config: Config, db: Database) -> anyhow::Result<Self> {
         Ok(Self {
             db,
+            upload_signer: UploadSigner::derive(&config.secrets.zkgroup),
             keys: Arc::new(config.secrets.parse()?),
             files: FileStore::new(config.data_dir.join(FILES_DIR)),
-            upload_signer: UploadSigner::generate(),
             config: Arc::new(config),
             hub: DeliveryHub::default(),
             links: LinkNotifier::default(),
