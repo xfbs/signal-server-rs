@@ -1,8 +1,10 @@
 //! Command-line interface.
 
-use crate::config::Config;
+use crate::config::{Config, default_listen};
 use crate::db::Database;
+use crate::keys::Secrets;
 use clap::{Parser, Subcommand};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
 
@@ -28,24 +30,56 @@ pub struct Cli {
 pub enum Command {
     /// Run the server.
     Serve,
+
+    /// Generate server secrets and write a new configuration file.
+    Init {
+        /// Directory holding the database and stored files.
+        #[arg(long, default_value = "data")]
+        data_dir: PathBuf,
+
+        /// Address the HTTP server listens on.
+        #[arg(long, default_value_t = default_listen())]
+        listen: SocketAddr,
+    },
+
+    /// Print the public values that clients must be configured with.
+    PublicValues,
 }
 
 impl Cli {
     /// Runs the selected subcommand.
     pub async fn run(self) -> anyhow::Result<()> {
-        tracing_subscriber::fmt()
+        // Ignore the error when a subscriber is already set, as happens in tests.
+        let _ = tracing_subscriber::fmt()
             .with_env_filter(
                 EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
             )
-            .init();
+            .try_init();
 
         match self.command {
             Command::Serve => {
                 let config = Config::load(&self.config)?;
+                config.secrets.parse()?;
                 let db = Database::open(&config.data_dir).await?;
                 let result = crate::http::serve(&config, db.clone()).await;
                 db.close().await;
                 result
+            }
+            Command::Init { data_dir, listen } => {
+                let config = Config {
+                    listen,
+                    data_dir,
+                    secrets: Secrets::generate(&mut rand::rng())?,
+                };
+                config.write_new(&self.config)?;
+                println!("wrote {}", self.config.display());
+                println!("{}", config.secrets.parse()?.public_values());
+                Ok(())
+            }
+            Command::PublicValues => {
+                let config = Config::load(&self.config)?;
+                println!("{}", config.secrets.parse()?.public_values());
+                Ok(())
             }
         }
     }
@@ -66,5 +100,28 @@ mod tests {
         let cli = Cli::try_parse_from(["signal-server-rs", "-c", "/etc/s.toml", "serve"]).unwrap();
         assert_eq!(cli.config, PathBuf::from("/etc/s.toml"));
         assert!(matches!(cli.command, Command::Serve));
+    }
+
+    #[test]
+    fn parses_init_defaults() {
+        let cli = Cli::try_parse_from(["signal-server-rs", "init"]).unwrap();
+        let Command::Init { data_dir, listen } = cli.command else {
+            panic!("expected init");
+        };
+        assert_eq!(data_dir, PathBuf::from("data"));
+        assert_eq!(listen, default_listen());
+    }
+
+    #[tokio::test]
+    async fn init_writes_loadable_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let path_arg = path.to_str().unwrap();
+        let cli = Cli::try_parse_from(["signal-server-rs", "-c", path_arg, "init"]).unwrap();
+        cli.run().await.unwrap();
+        Config::load(&path).unwrap().secrets.parse().unwrap();
+
+        let cli = Cli::try_parse_from(["signal-server-rs", "-c", path_arg, "init"]).unwrap();
+        assert!(cli.run().await.is_err());
     }
 }
