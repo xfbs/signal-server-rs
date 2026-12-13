@@ -19,13 +19,13 @@ use crate::identifiers::{IdentityType, ServiceId};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use hmac::{Hmac, KeyInit, Mac};
 use libsignal_protocol::Aci;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use zkgroup::profiles::{ProfileKeyCommitment, ProfileKeyCredentialRequest};
 
@@ -42,10 +42,20 @@ const EXPIRING_PROFILE_KEY: &str = "expiringProfileKey";
 /// Prefix of the object names of avatars.
 const AVATAR_PREFIX: &str = "profiles/";
 
+/// Largest number of identity keys a batch identity check may cover.
+const MAX_IDENTITY_CHECKS: usize = 1000;
+
+/// Length of an identity key fingerprint in a batch identity check.
+const FINGERPRINT_LENGTH: usize = 4;
+
 /// Routes for profiles.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/profile", put(set_profile))
+        .route(
+            "/v1/profile/identity_check/batch",
+            post(batch_identity_check),
+        )
         .route("/v1/profile/{identifier}", get(unversioned_profile))
         .route("/v1/profile/{identifier}/{version}", get(versioned_profile))
         .route(
@@ -464,6 +474,73 @@ fn issue_credential(
     Ok(zkgroup::serialize(&response))
 }
 
+#[derive(Debug, Deserialize)]
+struct IdentityCheckRequest {
+    elements: Vec<IdentityCheck>,
+}
+
+#[derive(Debug, Deserialize)]
+struct IdentityCheck {
+    uuid: ServiceId,
+    #[serde(with = "crate::base64::bytes")]
+    fingerprint: Vec<u8>,
+}
+
+#[derive(Debug, Serialize)]
+struct IdentityCheckResponse {
+    elements: Vec<IdentityMismatch>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IdentityMismatch {
+    uuid: ServiceId,
+    #[serde(with = "crate::base64::bytes")]
+    identity_key: Vec<u8>,
+}
+
+/// Fingerprint of an identity key: the first four bytes of its SHA-256 hash.
+fn fingerprint(identity_key: &[u8]) -> [u8; FINGERPRINT_LENGTH] {
+    let digest = Sha256::digest(identity_key);
+    let mut fingerprint = [0u8; FINGERPRINT_LENGTH];
+    fingerprint.copy_from_slice(&digest[..FINGERPRINT_LENGTH]);
+    fingerprint
+}
+
+/// Checks the identity keys that a client has stored for its contacts, and
+/// returns the current keys of those that changed. Unknown accounts are
+/// skipped. This needs no credentials, since identity keys are public.
+async fn batch_identity_check(
+    State(state): State<AppState>,
+    Json(request): Json<IdentityCheckRequest>,
+) -> ApiResult<Json<IdentityCheckResponse>> {
+    if request.elements.len() > MAX_IDENTITY_CHECKS
+        || request
+            .elements
+            .iter()
+            .any(|check| check.fingerprint.len() != FINGERPRINT_LENGTH)
+    {
+        return Err(ApiError::unprocessable());
+    }
+    let mut elements = Vec::new();
+    for check in request.elements {
+        let Some(account) = state.db.account_by_service_id(check.uuid).await? else {
+            continue;
+        };
+        let identity_key = match check.uuid.kind {
+            IdentityType::Aci => account.aci_identity_key,
+            IdentityType::Pni => account.pni_identity_key,
+        };
+        if fingerprint(&identity_key) != check.fingerprint.as_slice() {
+            elements.push(IdentityMismatch {
+                uuid: check.uuid,
+                identity_key,
+            });
+        }
+    }
+    Ok(Json(IdentityCheckResponse { elements }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::auth::GROUP_SEND_TOKEN;
@@ -803,5 +880,46 @@ mod tests {
         ];
         let (status, _) = get_with(&server, &aci_path, &headers).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn batch_identity_check() {
+        let server = TestServer::new().await;
+        let alice = server.register_account("+14155550100").await;
+        let aci_key = alice.aci_identity.identity_key().serialize();
+        let pni_key = alice.pni_identity.identity_key().serialize();
+        let pni = format!("PNI:{}", alice.pni);
+        let unknown = uuid::Uuid::new_v4().to_string();
+        let element = |uuid: &str, fingerprint: &[u8]| json!({"uuid": uuid, "fingerprint": crate::base64::encode(fingerprint)});
+
+        let body = json!({"elements": [
+            element(&alice.aci, &fingerprint(&aci_key)),
+            element(&pni, &fingerprint(&aci_key)),
+            element(&unknown, &[0; 4]),
+        ]});
+        let (status, response) = server.post("/v1/profile/identity_check/batch", body).await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        assert_eq!(
+            response,
+            json!({"elements": [
+                {"uuid": pni, "identityKey": crate::base64::encode(&pni_key)},
+            ]})
+        );
+
+        let invalid = json!({"elements": [element(&alice.aci, &[0; 5])]});
+        let (status, _) = server
+            .post("/v1/profile/identity_check/batch", invalid)
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let elements: Vec<Value> = (0..=MAX_IDENTITY_CHECKS)
+            .map(|_| element(&unknown, &[0; 4]))
+            .collect();
+        let (status, _) = server
+            .post(
+                "/v1/profile/identity_check/batch",
+                json!({"elements": elements}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
 }

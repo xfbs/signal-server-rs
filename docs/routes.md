@@ -95,7 +95,7 @@ Status is one of `todo`, `done` or `won't do`.
 | GET | `/v1/profile/{identifier}/{version}` | `ProfileController.getProfile` | done |  |
 | GET | `/v1/profile/{identifier}/{version}/{credentialRequest}` | `ProfileController.getProfile` | done |  |
 | GET | `/v1/profile/{identifier}` | `ProfileController.getUnversionedProfile` | done |  |
-| POST | `/v1/profile/identity_check/batch` | `ProfileController.runBatchIdentityCheck` | todo |  |
+| POST | `/v1/profile/identity_check/batch` | `ProfileController.runBatchIdentityCheck` | done | Not rate limited. |
 | PUT | `/v1/provisioning/{destination}` | `ProvisioningController.sendProvisioningMessage` | todo |  |
 | POST | `/v1/registration` | `RegistrationController.register` | done | Phone number and session only. Registration lock is not enforced yet. |
 | GET | `/v2/config` | `RemoteConfigController.getAll` | todo | Served from the config file. |
