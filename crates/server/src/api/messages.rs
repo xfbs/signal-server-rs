@@ -4,6 +4,9 @@
 //! sends all copies in one request. The server checks that the copies cover
 //! exactly the recipient's current devices, stores one envelope per device and
 //! wakes up connected devices.
+//!
+//! Recipients can report messages as spam. The server only logs these
+//! reports, since it has no spam handling for them to feed into.
 
 use super::auth::{
     AuthenticatedDevice, UNIDENTIFIED_ACCESS_KEY, group_send_token, unidentified_access_allowed,
@@ -15,7 +18,7 @@ use crate::identifiers::{DeviceId, IdentityType, ServiceId};
 use crate::limits::Limit;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::put;
+use axum::routing::{post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use signal_proto::Message;
@@ -31,7 +34,29 @@ pub(super) const MAX_TIMESTAMP: u64 = 86_400_000 * 100_000_000;
 
 /// Routes for sending messages.
 pub fn router() -> Router<AppState> {
-    Router::new().route("/v1/messages/{destination}", put(send))
+    Router::new()
+        .route("/v1/messages/{destination}", put(send))
+        .route(
+            "/v1/messages/report/{source}/{message_guid}",
+            post(report_spam),
+        )
+}
+
+/// Accepts a report that a message from `source` is spam, and logs it.
+///
+/// The optional body holds a token for the reference server's spam
+/// filtering, which is ignored.
+async fn report_spam(
+    auth: AuthenticatedDevice,
+    Path((source, message_guid)): Path<(Uuid, Uuid)>,
+) -> StatusCode {
+    tracing::info!(
+        reporter = %auth.aci,
+        %source,
+        %message_guid,
+        "message reported as spam"
+    );
+    StatusCode::ACCEPTED
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -385,8 +410,30 @@ mod tests {
     use super::super::test_util::{TestAccount, TestServer};
     use super::*;
     use axum::body::Body;
-    use axum::http::Request;
+    use axum::http::{Method, Request};
     use serde_json::{Value, json};
+
+    #[tokio::test]
+    async fn spam_reports_are_accepted() {
+        let server = TestServer::new().await;
+        let account = server.register_account("+14155550100").await;
+        let uri = format!("/v1/messages/report/{}/{}", Uuid::new_v4(), Uuid::new_v4());
+        let token = json!({"token": crate::base64::encode(b"token")});
+        for body in [Some(token), None] {
+            let (status, _) = server
+                .json(Method::POST, &uri, Some(&account.auth), body)
+                .await;
+            assert_eq!(status, StatusCode::ACCEPTED);
+        }
+
+        let (status, _) = server.json(Method::POST, &uri, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let uri = format!("/v1/messages/report/someone/{}", Uuid::new_v4());
+        let (status, _) = server
+            .json(Method::POST, &uri, Some(&account.auth), None)
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
 
     fn message(device_id: u8, registration_id: u32) -> Value {
         json!({

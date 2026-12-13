@@ -87,7 +87,7 @@ memory and adjustable in the `[rate_limits]` section of the configuration.
 | POST | `/v1/login-purchase/receipt_credentials` | `LoginPurchaseController.createLoginReceiptCredential` | won't do | Login purchases are out of scope. |
 | PUT | `/v1/messages/{destination}` | `MessageController.sendMessage` | done |  |
 | PUT | `/v1/messages/multi_recipient` | `MessageController.sendMultiRecipientMessage` | done |  |
-| POST | `/v1/messages/report/{source}/{messageGuid}` | `MessageController.reportSpamMessage` | todo | Accept and discard. |
+| POST | `/v1/messages/report/{source}/{messageGuid}` | `MessageController.reportSpamMessage` | done | Logged and discarded. |
 | POST | `/v1/subscription/boost/create` | `OneTimeDonationController.createBoostPaymentIntent` | won't do | Donations are out of scope. |
 | POST | `/v1/subscription/boost/paypal/create` | `OneTimeDonationController.createPayPalBoost` | won't do | Donations are out of scope. |
 | POST | `/v1/subscription/boost/paypal/confirm` | `OneTimeDonationController.confirmPayPalBoost` | won't do | Donations are out of scope. |
