@@ -10,6 +10,7 @@ mod groups;
 mod keys;
 mod messages;
 mod profiles;
+mod storage;
 mod uploads;
 mod verification;
 
@@ -22,6 +23,7 @@ pub use groups::GroupChangeRecord;
 pub use keys::{DevicePreKeys, EcPreKey, KeyUpload};
 pub use messages::{NewMessage, StoredMessage};
 pub use profiles::Profile;
+pub use storage::StorageWrite;
 pub use uploads::Upload;
 pub use verification::VerificationSession;
 
