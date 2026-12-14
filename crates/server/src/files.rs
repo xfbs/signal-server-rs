@@ -57,17 +57,19 @@ impl Drop for WriteLock {
     }
 }
 
-/// Checks that `name` is a valid object name: one to three segments separated
-/// by a slash, each made of letters, digits, `-`, `_` and `=`.
+/// Checks that `name` is a valid object name: one to four segments separated
+/// by a slash, each made of letters, digits, `-`, `_`, `=` and `.`, and not
+/// starting with a dot.
 pub fn is_valid_name(name: &str) -> bool {
     let segments: Vec<&str> = name.split('/').collect();
-    (1..=3).contains(&segments.len())
+    (1..=4).contains(&segments.len())
         && segments.iter().all(|segment| {
             !segment.is_empty()
+                && !segment.starts_with('.')
                 && segment.len() <= MAX_SEGMENT_LENGTH
                 && segment
                     .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_=".contains(&byte))
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_=.".contains(&byte))
         })
 }
 
@@ -89,8 +91,10 @@ impl FileStore {
             tokio::fs::create_dir_all(parent).await?;
         }
         // Write to a temporary file first, so that readers never see a
-        // partially written file.
-        let temporary = path.with_extension("upload");
+        // partially written file. Its name starts with a dot, so it is never
+        // a valid object name.
+        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+        let temporary = path.with_file_name(format!(".{file_name}.upload"));
         tokio::fs::write(&temporary, contents).await?;
         tokio::fs::rename(&temporary, &path).await?;
         Ok(())
@@ -200,11 +204,31 @@ mod tests {
 
     #[test]
     fn object_names() {
-        for valid in ["profiles/abc-_=", "a", "A1/b2", "groups/a/b"] {
+        for valid in [
+            "profiles/abc-_=",
+            "a",
+            "A1/b2",
+            "groups/a/b",
+            "stickers/a/full/0",
+            "stickers/a/manifest.proto",
+        ] {
             assert!(is_valid_name(valid), "{valid}");
         }
         for invalid in [
-            "", "/", "a/", "/a", "a/b/c/d", "a//b", "..", "a/..", "a b", "a\\b", "ä",
+            "",
+            "/",
+            "a/",
+            "/a",
+            "a/b/c/d/e",
+            "a//b",
+            ".",
+            "..",
+            "a/..",
+            ".a",
+            "a/.b",
+            "a b",
+            "a\\b",
+            "ä",
         ] {
             assert!(!is_valid_name(invalid), "{invalid}");
         }
@@ -224,6 +248,22 @@ mod tests {
                 )));
             }
         }
+    }
+
+    #[tokio::test]
+    async fn stores_dotted_names_without_leftovers() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FileStore::new(dir.path());
+        store.put("stickers/a/manifest.proto", b"m").await.unwrap();
+        store.put("stickers/a/full/0", b"s").await.unwrap();
+        let got = store.get("stickers/a/manifest.proto").await.unwrap();
+        assert_eq!(got.as_deref(), Some(&b"m"[..]));
+        let mut names: Vec<_> = std::fs::read_dir(dir.path().join("stickers/a"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["full", "manifest.proto"]);
     }
 
     #[test]
