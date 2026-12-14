@@ -11,7 +11,7 @@ use super::auth::{
     AuthenticatedDevice, UNIDENTIFIED_ACCESS_KEY, group_send_token, unidentified_access_allowed,
     verify_group_send_token,
 };
-use super::cdn::MAX_UPLOAD_SIZE;
+use super::cdn::{MAX_UPLOAD_SIZE, UploadForm};
 use super::{ApiError, ApiResult, AppState, now_millis};
 use crate::capabilities::profile_capabilities;
 use crate::db::{Account, Profile};
@@ -120,18 +120,6 @@ impl CreateProfileRequest {
     }
 }
 
-/// Form with which the client uploads a new avatar.
-#[derive(Debug, Serialize)]
-struct AvatarUploadForm {
-    key: String,
-    credential: String,
-    acl: String,
-    algorithm: String,
-    date: String,
-    policy: String,
-    signature: String,
-}
-
 async fn set_profile(
     State(state): State<AppState>,
     auth: AuthenticatedDevice,
@@ -181,18 +169,7 @@ async fn set_profile(
 
     match (change, avatar) {
         (AvatarChange::Update, Some(key)) => {
-            let now = now_millis() / 1000;
-            let signed = state.upload_signer.sign(&key, MAX_UPLOAD_SIZE, now);
-            Ok(Json(AvatarUploadForm {
-                key,
-                credential: "signal-server-rs".to_owned(),
-                acl: "private".to_owned(),
-                algorithm: crate::upload::ALGORITHM.to_owned(),
-                date: now.to_string(),
-                policy: signed.policy,
-                signature: signed.signature,
-            })
-            .into_response())
+            Ok(Json(UploadForm::new(&state, key, MAX_UPLOAD_SIZE)).into_response())
         }
         _ => Ok(StatusCode::OK.into_response()),
     }

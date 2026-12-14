@@ -12,6 +12,7 @@ use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
+use serde::Serialize;
 
 /// Path prefix of the CDN routes, which clients use as their CDN 0 URL.
 pub const CDN_PATH: &str = "/cdn0";
@@ -28,6 +29,36 @@ pub fn router() -> Router<AppState> {
         .route(CDN_PATH, post(upload))
         .route(&format!("{CDN_PATH}/{{*name}}"), get(download))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_SIZE + FORM_OVERHEAD))
+}
+
+/// Form with which a client uploads one file to the CDN, in the JSON form
+/// clients expect.
+#[derive(Debug, Serialize)]
+pub(super) struct UploadForm {
+    key: String,
+    credential: String,
+    acl: String,
+    algorithm: String,
+    date: String,
+    policy: String,
+    signature: String,
+}
+
+impl UploadForm {
+    /// Creates a form for writing `key` with at most `max_size` bytes.
+    pub(super) fn new(state: &AppState, key: String, max_size: usize) -> Self {
+        let now = now_millis() / 1000;
+        let signed = state.upload_signer.sign(&key, max_size, now);
+        Self {
+            key,
+            credential: "signal-server-rs".to_owned(),
+            acl: "private".to_owned(),
+            algorithm: crate::upload::ALGORITHM.to_owned(),
+            date: now.to_string(),
+            policy: signed.policy,
+            signature: signed.signature,
+        }
+    }
 }
 
 /// Stores the file of an upload form, after checking the form's policy.
