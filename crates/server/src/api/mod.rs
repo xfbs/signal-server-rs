@@ -25,6 +25,7 @@ mod receipts;
 mod registration;
 mod registration_lock;
 pub mod remote_config;
+mod stickers;
 mod storage;
 #[cfg(test)]
 mod test_util;
@@ -146,6 +147,7 @@ pub fn router(state: AppState) -> Router {
         .merge(numbers::router())
         .merge(remote_config::router())
         .merge(calling::router())
+        .merge(stickers::router())
         .merge(registration_lock::router())
         .merge(transfer::router())
         .with_state(state)

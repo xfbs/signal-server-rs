@@ -105,7 +105,7 @@ memory and adjustable in the `[rate_limits]` section of the configuration.
 | GET | `/v1/storage/auth` | `SecureStorageController.getAuth` | done | Credentials for the storage service routes, valid for a day. |
 | GET | `/v2/{name}/auth` | `SecureValueRecovery2Controller.getAuth` | won't do | SVR2 needs an enclave. |
 | POST | `/v2/{name}/auth/check` | `SecureValueRecovery2Controller.authCheck` | won't do | SVR2 needs an enclave. |
-| GET | `/v1/sticker/pack/form/{count}` | `StickerController.getStickersForm` | todo | Sticker pack upload. |
+| GET | `/v1/sticker/pack/form/{count}` | `StickerController.getStickersForm` | done | Files go to the built-in CDN. |
 | DELETE | `/v1/subscription/{subscriberId}` | `SubscriptionController.deleteSubscriber` | won't do | Subscriptions are out of scope. |
 | PUT | `/v1/subscription/{subscriberId}` | `SubscriptionController.updateSubscriber` | won't do | Subscriptions are out of scope. |
 | POST | `/v1/subscription/{subscriberId}/create_payment_method` | `SubscriptionController.createPaymentMethod` | won't do | Subscriptions are out of scope. |

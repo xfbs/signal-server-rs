@@ -90,6 +90,8 @@ limits! {
     UploadTransferArchive = "upload_transfer_archive", 10, minutes(1);
     /// Waiting for a transfer archive, by device.
     WaitForTransferArchive = "wait_for_transfer_archive", 10, Duration::from_secs(30);
+    /// Starting sticker pack uploads, by account.
+    StickerPack = "sticker_pack", 50, minutes(72);
     /// Fetching TURN credentials for calls, by account.
     GetCallingRelays = "get_calling_relays", 100, minutes(10);
     /// Waiting for a new device to be linked, by account.
